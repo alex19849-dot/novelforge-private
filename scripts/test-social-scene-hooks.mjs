@@ -32,9 +32,29 @@ const fakeAi={responses:{create:async request=>{
   const judging=request.text.format.name==='scene_hook_judgment';
   return {status:'completed',output_text:JSON.stringify(judging?{scores:[{...score(1),curiosity:requests.length===2?6:9,reason:'Opening needs a clear relationship limit.'}]}:{candidates:[good,good,good]})};
 }}};
-const retry=await createSceneHook(fakeAi,{},[source],{},[],Date.now()+10000);
+const bible={premise:'The men have been rival Christmas tree growers for six years.'};
+const retry=await createSceneHook(fakeAi,{},[source],bible,[],Date.now()+10000);
 assert.equal(retry.candidate.first,good.first);
 const repair=JSON.parse(requests[2].input[1].content).feedback;
 assert.ok(repair.includes(good.first),'The correction must receive the actual failed wording, not only scores for anonymous IDs');
 assert.ok(repair.includes('Opening needs a clear relationship limit.'));
 console.log('PASS: bounded hook correction receives exact failed concepts and editor feedback.');
+
+assert.deepEqual(JSON.parse(requests[1].input[1].content).bible,bible,'The independent reviewer must receive the same authoritative background facts as the writer');
+assert.equal(JSON.parse(requests[2].input[1].content).repairCandidate.first,good.first);
+assert.equal(requests[2].text.format.schema.properties.candidates.minItems,1,'Correction concentrates on one strong idea');
+let calls=0;
+const thirdPass={responses:{create:async request=>{
+  calls++;
+  return {status:'completed',output_text:JSON.stringify(request.text.format.name==='scene_hook_judgment'?{scores:[{...score(1),curiosity:calls<6?7:9}]}:{candidates:[good]})};
+}}};
+assert.equal((await createSceneHook(thirdPass,{},[source],bible,[],Date.now()+10000)).candidate.id,1);
+assert.equal(calls,6,'A second focused correction can recover a strong concept');
+calls=0;
+const neverPass={responses:{create:async request=>{
+  calls++;
+  return {status:'completed',output_text:JSON.stringify(request.text.format.name==='scene_hook_judgment'?{scores:[{...score(1),curiosity:4}]}:{candidates:[good]})};
+}}};
+await assert.rejects(()=>createSceneHook(neverPass,{},[source],bible,[],Date.now()+10000),/None of the scene hooks/);
+assert.equal(calls,6,'Correction is bounded and never silently accepts a weak concept');
+console.log('PASS: reviewer sees story canon; focused repair; third-round recovery; bounded failure preserves quality threshold.');

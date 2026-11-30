@@ -4,7 +4,7 @@ import { recommendSceneMusic } from "../../../../lib/social-scene-music";
 import { queueSceneSlides } from "../../../../lib/social-scene-slides-server";
 import { recoverBackgroundDispatches } from "../../../../lib/background-queue";
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 180;
 export async function POST(request: Request) {
   const user = await jobUser(request);
   if (!user) return jobJson({ error: "Sign in to Social Studio first." }, 401);

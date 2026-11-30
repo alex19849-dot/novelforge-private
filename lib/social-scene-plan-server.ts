@@ -10,7 +10,7 @@ import { createSceneHook } from "./social-scene-hooks-server";
 import { finishSceneCopy } from "./social-scene-quality";
 import { sceneText } from "./social-scene-render";
 export async function createScenePlan(owner: string, body: any) {
-  const deadline=Date.now()+105000;
+  const deadline=Date.now()+165000;
   const ai=new OpenAI();
   const book = await studioBook(String(body.bookSlug ?? "")),
     excerpt = String(body.excerpt ?? "").trim();
