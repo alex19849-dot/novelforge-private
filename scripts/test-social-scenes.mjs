@@ -302,6 +302,14 @@ globalThis.fetch = async (input, init) => {
     output = checks === 1 ? {identityConsistent:true,anatomyNatural:true,romanticCharge:9,shot1:{framing:'medium',action:'standing_or_smiling'},shot2:{framing:'medium',action:'standing_or_smiling'},reason:'Similar smiling poses do not develop the scene.'} : {identityConsistent:true,anatomyNatural:true,romanticCharge:9,shot1:{framing:'medium',action:'approach'},shot2:{framing:'close',action:'touch'},reason:'A genuinely closer developing action.'};
   } else {
     assert.equal(b.text.format.name, "platform_specific_romance_copy");
+    if(copyCalls===0){
+      const request=JSON.parse(b.input.find(x=>x.role==='user').content);
+      const scene=JSON.parse(request.prompt);
+      assert.equal(scene.narrator,'The first adult lead','Caption writer receives the identity behind first-person copy');
+      assert.equal(scene.sceneActions.first,'arriving');
+      assert.equal(scene.sceneActions.second,'a charged approach');
+      assert.ok(scene.sceneActions.evidence.length>=2);
+    }
     copyCalls++;
     output = { posts: copies.filter(p=>b.text.format.schema.properties.posts.items.properties.platform.enum.includes(p.platform)) };
   }

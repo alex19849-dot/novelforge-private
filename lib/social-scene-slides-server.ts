@@ -338,8 +338,15 @@ export async function advanceSceneSlides(run: BackgroundRun) {
       JSON.stringify({
         sourceMode: plan.sourceMode,
         sceneText: plan.slides.map((s) => s.text),
+        narrator: row.recipe?.hookReview?.selected?.narrator ?? null,
+        sceneActions: row.recipe?.hookReview?.selected ? {
+          first: row.recipe.hookReview.selected.firstAction,
+          second: row.recipe.hookReview.selected.secondAction,
+          evidence: row.recipe.hookReview.selected.evidence,
+        } : null,
+        cast: plan.cast,
         instructions:
-          "Promote the romantic attraction in this scene sequence, not a trope list or dense plot synopsis. Lead with a gripping standalone hook in everyday language for a reader who knows nothing about the book. No unexplained jargon, confusing backstory or abstract metaphors. Do not say scene premise or premise adaptation in the caption, and do not describe original promotional narrative as a manuscript quotation.",
+          "The narrator identifies who I/my/me refers to in sceneText. Preserve who admits, touches, initiates or receives each action using sceneActions and its source evidence. Never swap the men’s roles. If attribution is uncertain, describe their mutual attraction without assigning the action to a name. Promote the romantic attraction in this scene sequence, not a trope list or dense plot synopsis. Lead with a gripping standalone hook in everyday language for a reader who knows nothing about the book. No unexplained jargon, confusing backstory or abstract metaphors. Do not say scene premise or premise adaptation in the caption, and do not describe original promotional narrative as a manuscript quotation.",
       }),
     );
     r.copies = r.platforms.map((p:string)=>[...(r.copies??[]),...extra].find((c:any)=>c.platform===p));
