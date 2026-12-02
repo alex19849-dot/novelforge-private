@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-const {postSection,workspaceGroups}=await import('../lib/social-workspace.ts');
+const {canDiscardPost,postSection,workspaceGroups}=await import('../lib/social-workspace.ts');
 const now=Date.parse('2026-11-20T12:00:00Z');
 const post={id:'a',campaign_id:'campaign',status:'draft',scheduled_at:null};
 assert.equal(postSection({...post,status:'cancelled',quality_notes:'old warning'},'attention',now),'discarded');
@@ -12,3 +12,9 @@ assert.equal(postSection({...post,status:'approved',scheduled_at:'2026-11-19T12:
 const groups=workspaceGroups([post,{...post,id:'b'},{...post,id:'c',campaign_id:'other'}]);
 assert.deepEqual(groups.map(group=>group.map(p=>p.id)),[['a','b'],['c']]);
 console.log('PASS: discarded entries stay out even with stale provider warnings, published history survives, issues stay visible, expired approvals are flagged, and platform variants share one card.');
+
+for(const state of ['attention','uncertain']) assert.equal(canDiscardPost('publishing',state),true);
+for(const state of ['submitting','accepted','retry','published',undefined]) assert.equal(canDiscardPost('publishing',state),false);
+assert.equal(canDiscardPost('published','attention'),false);
+assert.equal(canDiscardPost('draft'),true);
+assert.equal(canDiscardPost('failed'),true);

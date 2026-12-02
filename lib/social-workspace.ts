@@ -18,3 +18,8 @@ export function workspaceGroups(posts:CalendarPost[]){
  for(const post of posts){const key=post.campaign_id||post.id;groups.set(key,[...(groups.get(key)??[]),post]);}
  return [...groups.values()].sort((a,b)=>(a[0].scheduled_at??'9999').localeCompare(b[0].scheduled_at??'9999'));
 }
+
+export function canDiscardPost(status:string,publicationState?:string) {
+ return status==='draft'||status==='failed'||
+   (status==='publishing'&&(publicationState==='attention'||publicationState==='uncertain'));
+}

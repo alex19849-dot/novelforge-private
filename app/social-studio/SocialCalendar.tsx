@@ -8,7 +8,7 @@ import BufferConnection from './BufferConnection';
 import StudioDialog from './StudioDialog';
 import StudioPostCard from './StudioPostCard';
 import StudioOverview from './StudioOverview';
-import {postSection,workspaceGroups} from '../../lib/social-workspace';
+import {canDiscardPost,postSection,workspaceGroups} from '../../lib/social-workspace';
 import type {StudioView,StudioCounts} from '../../lib/social-workspace';
 import {editedMetadata} from '../../lib/social-strategy';
 import { musicForPath } from '../../lib/social-music';
@@ -235,9 +235,9 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
   }
 
   async function discard(post: CalendarPost) {
-    if (demoPosts || savingRef.current || post.status !== 'draft') return;
+    if (demoPosts || savingRef.current || !canDiscardPost(post.status, publicationStates[post.id])) return;
     const label = post.title || post.book_title || 'this draft';
-    if (!window.confirm(`Discard "${label}" for ${post.platform}?`)) return;
+    if (!window.confirm(`Discard "${label}" for ${post.platform}?${post.status==='publishing'?' This clears the planner issue. Check Buffer for anything it may already have accepted.':''}`)) return;
     savingRef.current = true;
     writeRevisionRef.current++;
     setSaving(true);
@@ -256,7 +256,7 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
       writeRevisionRef.current++;
       setPosts(current => current.map(item => item.id === post.id ? result.post : item));
       if (editor?.id === post.id) setEditor(null);
-      setNotice('Draft discarded.');
+      setNotice(post.status==='draft'?'Draft discarded.':'Planner issue discarded.');
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'This draft could not be discarded.');
     } finally {
