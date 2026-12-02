@@ -234,14 +234,45 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
     finally { savingRef.current = false; setSaving(false); setBulkAction(null); }
   }
 
+  async function discard(post: CalendarPost) {
+    if (demoPosts || savingRef.current || post.status !== 'draft') return;
+    const label = post.title || post.book_title || 'this draft';
+    if (!window.confirm(`Discard "${label}" for ${post.platform}?`)) return;
+    savingRef.current = true;
+    writeRevisionRef.current++;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) throw Error('Sign in again to discard drafts.');
+      const response = await fetch('/api/social-studio/discard', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json'},
+        body: JSON.stringify({id: post.id, version: post.version}),
+      });
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error || 'This draft could not be discarded.');
+      writeRevisionRef.current++;
+      setPosts(current => current.map(item => item.id === post.id ? result.post : item));
+      if (editor?.id === post.id) setEditor(null);
+      setNotice('Draft discarded.');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'This draft could not be discarded.');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
   async function remove() {
     if(demoPosts)return;
     if (!editor?.existing || savingRef.current) return;
     savingRef.current = true; setSaving(true); setError('');
     try {
-      const { data, error: deleteError } = await supabase.from('social_posts').delete().eq('id', editor.id).eq('version', editor.existing.version).in('status', ['draft', 'approved']).select('id').single();
+      const { data, error: deleteError } = await supabase.from('social_posts').delete().eq('id', editor.id).eq('version', editor.existing.version).eq('status', 'approved').select('id').single();
       if (deleteError || !data) throw new Error('This post could not be deleted. It may have changed in another tab. Refresh the calendar.');
-      setPosts(current => current.filter(post => post.id !== editor.id)); setEditor(null); setNotice('Draft deleted.'); setConfirmDelete(false); void notifyPublisher();
+      setPosts(current => current.filter(post => post.id !== editor.id)); setEditor(null); setNotice('Post deleted.'); setConfirmDelete(false); void notifyPublisher();
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Deletion failed.'); }
     finally { savingRef.current = false; setSaving(false); }
   }
@@ -393,7 +424,7 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
         </div>}
       </div>}
       {view==='drafts'&&readyPosts.length>0&&<div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-white/10 p-3"><button type="button" disabled={saving||planning||mediaBusy||Boolean(editor)} onClick={()=>void setBatchApproval(true)} className="rounded-xl bg-rose-200 px-4 py-2.5 text-sm font-semibold text-neutral-950">Approve ready drafts ({readyPosts.length})</button>{undoBatch.length>0&&<button type="button" onClick={()=>void setBatchApproval(false)} className={buttonClass}>Undo approval</button>}<span className="text-xs text-neutral-400">Review each preview before approving a batch.</span></div>}
-      {loading?<p role="status" className="py-16 text-center text-neutral-400">Loading your posts…</p>:groups.length?<div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-3">{groups.map(group=><StudioPostCard key={group[0].campaign_id||group[0].id} posts={group} states={publicationStates} onEdit={edit} disabled={saving||planning||mediaBusy||Boolean(editor)}/>)}</div>:<div className="flex min-h-[380px] flex-col items-center justify-center rounded-3xl border border-dashed border-white/15 bg-gradient-to-b from-neutral-900/60 to-neutral-950 px-6 py-16 text-center"><span aria-hidden="true" className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 text-3xl text-rose-200">{view==='issues'?'✓':view==='history'?'↗':'▧'}</span><h3 className="text-2xl font-semibold">{view==='scheduled'?'A clean slate. Nothing scheduled.':view==='drafts'?'Your drafts start here.':view==='issues'?'No post issues.':'No matching library posts.'}</h3><p className="mt-3 max-w-md text-sm leading-6 text-neutral-400">{view==='issues'?'There are no current posts needing attention. Discarded posts stay out of your workspace.':view==='history'?'Try a different search or platform filter.':'Create a post, check the artwork and caption, then choose when it goes out.'}</p>{(view==='scheduled'||view==='drafts')&&<button type="button" onClick={()=>onNavigate?.('create')} className="mt-7 rounded-xl bg-rose-200 px-5 py-3 text-sm font-semibold text-neutral-950 hover:bg-rose-100">Create a post</button>}</div>}
+      {loading?<p role="status" className="py-16 text-center text-neutral-400">Loading your posts…</p>:groups.length?<div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-3">{groups.map(group=><StudioPostCard key={group[0].campaign_id||group[0].id} posts={group} states={publicationStates} onEdit={edit} onDiscard={post=>void discard(post)} disabled={saving||planning||mediaBusy||Boolean(editor)}/>)}</div>:<div className="flex min-h-[380px] flex-col items-center justify-center rounded-3xl border border-dashed border-white/15 bg-gradient-to-b from-neutral-900/60 to-neutral-950 px-6 py-16 text-center"><span aria-hidden="true" className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 text-3xl text-rose-200">{view==='issues'?'✓':view==='history'?'↗':'▧'}</span><h3 className="text-2xl font-semibold">{view==='scheduled'?'A clean slate. Nothing scheduled.':view==='drafts'?'Your drafts start here.':view==='issues'?'No post issues.':'No matching library posts.'}</h3><p className="mt-3 max-w-md text-sm leading-6 text-neutral-400">{view==='issues'?'There are no current posts needing attention. Discarded posts stay out of your workspace.':view==='history'?'Try a different search or platform filter.':'Create a post, check the artwork and caption, then choose when it goes out.'}</p>{(view==='scheduled'||view==='drafts')&&<button type="button" onClick={()=>onNavigate?.('create')} className="mt-7 rounded-xl bg-rose-200 px-5 py-3 text-sm font-semibold text-neutral-950 hover:bg-rose-100">Create a post</button>}</div>}
     </>}
 
     <div aria-live="polite">{!editor&&error&&<p role="alert" className="my-4 rounded-xl border border-red-400/20 bg-red-500/10 p-4 text-sm text-red-200">{error}</p>}{notice&&<p role="status" className="my-4 rounded-xl bg-emerald-400/10 p-4 text-sm text-emerald-200">{notice}</p>}</div>
@@ -416,7 +447,7 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
         <label className="text-sm sm:col-span-2">Image or MP4 video<input type="file" accept="image/jpeg,image/png,image/webp,video/mp4" onChange={event => { const file = event.target.files?.[0]; if (file) setEditor(current => current ? { ...current, file, mediaBlob: undefined, source: undefined, removeMedia: false, mediaType: file.type.startsWith('video/') ? 'video' : 'image' } : null); }} className={inputClass} /></label>
         <div className="text-sm text-neutral-400 sm:col-span-2">{editor.file ? editor.file.name : editor.source ? 'Generated media will be saved with this draft.' : editor.existing?.media_path && !editor.removeMedia ? 'Existing media is attached.' : 'No media attached.'}{(editor.source || editor.file || editor.existing?.media_path) && !editor.removeMedia && <button type="button" className="ml-3 underline" onClick={() => setEditor(current => current ? { ...current, file: undefined, mediaBlob: undefined, source: undefined, mediaType: null, removeMedia: true } : null)}>Remove attachment</button>}</div>
       </fieldset>
-      <div className="flex flex-wrap gap-3"><button type="submit" disabled={saving} className={buttonClass}>{saving ? 'Saving...' : 'Save draft'}</button><button type="button" disabled={saving} onClick={() => void save(true)} className="rounded-xl bg-pink-500 px-4 py-2 font-semibold disabled:opacity-40">Approve & schedule</button><button type="button" disabled={saving} onClick={() => { setEditor(null); setConfirmDelete(false); }} className={buttonClass}>Cancel</button>{editor.existing && <button type="button" disabled={saving} onClick={() => setConfirmDelete(true)} className={`${buttonClass} text-red-300`}>Delete draft</button>}</div>
+      <div className="flex flex-wrap gap-3"><button type="submit" disabled={saving} className={buttonClass}>{saving ? 'Saving...' : 'Save draft'}</button><button type="button" disabled={saving} onClick={() => void save(true)} className="rounded-xl bg-pink-500 px-4 py-2 font-semibold disabled:opacity-40">Approve & schedule</button><button type="button" disabled={saving} onClick={() => { setEditor(null); setConfirmDelete(false); }} className={buttonClass}>Cancel</button>{editor.existing?.status === 'draft' && <button type="button" disabled={saving} onClick={() => void discard(editor.existing!)} className={`${buttonClass} text-red-300`}>Discard draft</button>}{editor.existing?.status === 'approved' && <button type="button" disabled={saving} onClick={() => setConfirmDelete(true)} className={`${buttonClass} text-red-300`}>Delete post</button>}</div>
       {confirmDelete && <div className="rounded-xl border border-red-400/30 p-3"><p className="text-sm">Delete this saved post?</p><div className="mt-2 flex gap-3"><button type="button" disabled={saving} onClick={() => void remove()} className={`${buttonClass} text-red-300`}>Delete post</button><button type="button" disabled={saving} onClick={() => setConfirmDelete(false)} className={buttonClass}>Keep post</button></div></div>}
       <p className="text-xs text-neutral-500">Approval makes this post eligible for automatic publishing at its saved time when automatic publishing is on.</p>
     </form></StudioDialog>}
