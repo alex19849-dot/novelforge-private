@@ -6,16 +6,10 @@ import SocialCalendar from "./SocialCalendar";
 import StudioCreator from "./StudioCreator";
 import StudioSceneCreator from "./StudioSceneCreator";
 import type { StudioBook } from "../../lib/social-creative-directions";
-import type { StudioView, StudioCounts } from "../../lib/social-workspace";
+import type { StudioView } from "../../lib/social-workspace";
 export default function SocialStudioPage() {
   const [format, setFormat] = useState<"slides" | "poster">("slides");
-  const [view, setView] = useState<StudioView>("scheduled"),
-    [counts, setCounts] = useState<StudioCounts>({
-      scheduled: 0,
-      drafts: 0,
-      issues: 0,
-      history: 0,
-    }),
+  const [view, setView] = useState<StudioView>("overview"),
     [books, setBooks] = useState<StudioBook[]>([]),
     [error, setError] = useState(""),
     [loaded, setLoaded] = useState(false),
@@ -54,8 +48,8 @@ export default function SocialStudioPage() {
     };
   }, []);
   return (
-    <main className="min-h-[100dvh] bg-neutral-950 text-white">
-      <header className="relative z-30 border-b border-white/10 bg-neutral-950/95 px-5 py-4 backdrop-blur">
+    <main className="min-h-[100dvh] bg-[#150e18] text-white">
+      <header className="relative z-30 border-b border-fuchsia-200/10 bg-[#211025] px-5 py-5 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center gap-4">
           <a
             href="/story-chat"
@@ -65,14 +59,14 @@ export default function SocialStudioPage() {
             ←
           </a>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[.3em] text-pink-500">
+            <p className="text-xs font-semibold uppercase tracking-[.3em] text-fuchsia-200">
               NovelForge
             </p>
-            <h1 className="text-2xl font-semibold">Social Studio</h1>
+            <h1 className="font-serif text-3xl font-medium">Social Studio</h1>
           </div>
         </div>
       </header>
-      <StudioNav view={view} counts={counts} onChange={setView} />
+      <StudioNav view={view} onChange={setView} />
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
         <SocialCalendar
           books={books}
@@ -80,10 +74,10 @@ export default function SocialStudioPage() {
           onSeedUsed={() => {}}
           view={view}
           onNavigate={setView}
-          onCounts={setCounts}
           refreshKey={refresh}
         />
         <div hidden={view !== "create"}>
+          <h2 className="mb-3 font-serif text-2xl text-fuchsia-50">Create individual posts</h2>
           <div
             role="group"
             aria-label="Content format"

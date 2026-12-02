@@ -159,7 +159,7 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
         const strategyCopy=strategyCopies?.get(day.dayIndex+':'+platform);
         const book=strategyCopy?strategyCopy.book:legacyBook;
         const postType=strategyCopy?.postType??assignment.postType;
-        const {error}=await db.from('social_posts').insert({campaign_id:campaignId(taskId,day.dayIndex),generation_run_id:runId,user_id:job.user_id,book_slug:book?.slug??'',book_title:book?.title??'',platform,post_type:postType,title:copy.title,caption:copy.caption,hashtags:copy.hashtags,creative_brief:strategyCopy?.brief??day.creativeBrief,content_metadata:strategyCopy?{...strategyCopy.metadata,timing_policy:'balanced_time_trials_v1'}:{},planned_media_type:strategyCopy?(platform==='tiktok'?'video':'image'):plannedFormat(postType,platform),scheduled_at:scheduled,status:'draft'});
+        const {error}=await db.from('social_posts').insert({campaign_id:campaignId(taskId,day.dayIndex),generation_run_id:runId,user_id:job.user_id,book_slug:book?.slug??'',book_title:book?.title??'',platform,post_type:postType,title:copy.title,caption:copy.caption,hashtags:copy.hashtags,creative_brief:strategyCopy?.brief??day.creativeBrief,content_metadata:strategyCopy?{...strategyCopy.metadata,timing_policy:'balanced_time_trials_v1'}:{},planned_media_type:strategyCopy?(['tiktok','youtube'].includes(platform)?'video':'image'):plannedFormat(postType,platform),scheduled_at:scheduled,status:'draft'});
         if(error&&error.code!=='23505') throw new Error('Generated drafts could not be saved. Retrying the saved response.');
       }
     }
@@ -219,7 +219,7 @@ export async function renderMusicTask(runId:string,taskId:string) {
   const {data:current,error:readError}=await db.from('social_posts').select('*').eq('id',original.id).eq('user_id',job.user_id).maybeSingle();
   if(readError) throw new Error('The current post could not be checked.');
   if(current?.media_path===path) { await complete(1,'Music is already attached.'); return; }
-  if(job.cancel_requested||job.status!=='generating'||!current||!['draft','approved'].includes(current.status)||current.version!==original.version||current.media_path!==original.media_path||!current.scheduled_at||Date.parse(current.scheduled_at)<=Date.now()||musicForPath(current.media_path)) {
+  if(job.cancel_requested||job.status!=='generating'||!current||current.status!=='draft'||current.version!==original.version||current.media_path!==original.media_path||!current.scheduled_at||Date.parse(current.scheduled_at)<=Date.now()||musicForPath(current.media_path)) {
     await complete(0,'This post changed or is no longer eligible. Its current content was kept.','skipped'); return;
   }
   console.log('Preparing social soundtrack',{runId,taskId,track:track.id});
@@ -239,7 +239,7 @@ export async function renderMusicTask(runId:string,taskId:string) {
     if(error&&String(error.statusCode)!=='409') throw new Error('The soundtrack could not be uploaded. Retrying the same export.');
   }
   // Keep captions, dates and approval status. A version check protects concurrent edits.
-  const {data:saved,error:saveError}=await db.from('social_posts').update({media_path:path,media_type:'video',planned_media_type:'video'}).eq('id',original.id).eq('user_id',job.user_id).eq('version',original.version).eq('media_path',original.media_path).in('status',['draft','approved']).gt('scheduled_at',new Date().toISOString()).select('id');
+  const {data:saved,error:saveError}=await db.from('social_posts').update({media_path:path,media_type:'video',planned_media_type:'video'}).eq('id',original.id).eq('user_id',job.user_id).eq('version',original.version).eq('media_path',original.media_path).eq('status','draft').gt('scheduled_at',new Date().toISOString()).select('id');
   if(saveError) throw new Error('The soundtrack could not be attached. The original is still saved.');
   await complete(saved.length,saved.length?'Licensed backing music added.':'The post changed during export. Its current content was kept.',saved.length?'completed':'skipped');
 }

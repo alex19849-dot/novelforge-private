@@ -1,6 +1,28 @@
 'use client';
-import type {StudioView,StudioCounts} from '../../lib/social-workspace';
-const items:[StudioView,string][]=[['scheduled','Scheduled'],['drafts','Drafts'],['issues','Issues'],['create','Create'],['history','History'],['settings','Settings']];
-export default function StudioNav({view,counts,onChange}:{view:StudioView;counts:StudioCounts;onChange:(view:StudioView)=>void}){
- return <nav aria-label="Social Studio navigation" className="relative z-20 border-b border-white/10 bg-neutral-950/95 backdrop-blur"><div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-3 sm:px-6">{items.map(([key,label])=>{const count=key in counts?counts[key as keyof StudioCounts]:0;return <button key={key} type="button" aria-current={view===key?'page':undefined} onClick={()=>onChange(key)} className={`flex shrink-0 items-center justify-center gap-2 border-b-2 px-3 py-3 text-sm font-medium transition ${view===key?'border-rose-200 text-rose-100':'border-transparent text-neutral-400 hover:text-white'}`}>{label}{count>0&&<span className={`rounded-full px-1.5 py-0.5 text-[10px] ${key==='issues'?'bg-amber-300/15 text-amber-200':'bg-white/10 text-neutral-300'}`}>{count}</span>}</button>;})}</div></nav>;
+
+import type { StudioView } from '../../lib/social-workspace';
+
+const sections: { view: StudioView; label: string; views?: StudioView[] }[] = [
+  { view: 'overview', label: 'Overview' },
+  { view: 'create', label: 'Create' },
+  { view: 'scheduled', label: 'Planner', views: ['scheduled', 'drafts', 'issues'] },
+  { view: 'history', label: 'Library' },
+  { view: 'analytics', label: 'Analytics' },
+  { view: 'settings', label: 'Settings' },
+];
+
+export default function StudioNav({view,onChange}:{view:StudioView;onChange:(view:StudioView)=>void}) {
+  return (
+    <nav aria-label="Social Studio navigation" className="sticky top-0 z-20 border-b border-fuchsia-200/10 bg-[#170c19]/95 backdrop-blur">
+      <div className="mx-auto grid max-w-7xl grid-cols-3 gap-1 px-3 py-2 sm:flex sm:gap-2 sm:px-6">
+        {sections.map(section=>{
+          const active=section.view===view||section.views?.includes(view);
+          return <button type="button" key={section.view} aria-current={active?'page':undefined} onClick={()=>onChange(section.view)}
+            className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition sm:px-5 ${active?'bg-fuchsia-200 text-[#240d26]':'text-fuchsia-50/75 hover:bg-white/10 hover:text-white'}`}>
+            {section.label}
+          </button>;
+        })}
+      </div>
+    </nav>
+  );
 }

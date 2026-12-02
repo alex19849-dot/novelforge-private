@@ -10,6 +10,9 @@ export type ProviderPost={id:string;status:string;channelId:string;text?:string;
 const fields='id status channelId text createdAt sentAt externalLink via assets { source mimeType } error { message supportUrl }';
 export type BufferGraphQLError={message?:string;path?:(string|number)[];extensions?:{code?:string}};
 export async function bufferEnvelope<T>(document:string,variables:unknown={},mutating=false):Promise<{data?:T;errors?:BufferGraphQLError[]}> {
+  if (mutating && process.env.VERCEL_ENV === 'preview') {
+    throw new BufferPublishError('Buffer mutations are disabled in preview deployments.','rejected');
+  }
   const key=process.env.BUFFER_API_KEY?.trim();
   if(!key) throw new BufferPublishError('BUFFER_API_KEY is missing from this deployment.','rejected');
   let response:Response;

@@ -33,6 +33,8 @@ export async function backgroundStatus(id:string) {
   return row.status==='completed'?'completed':row.status==='failed'?'failed':'running';
 }
 export async function recoverBackgroundDispatches() {
+  // Recovery can see pending records across deployments when a database is shared.
+  if (process.env.VERCEL_ENV === 'preview') return;
   const {data,error}=await jobAdmin().from('background_queue_runs').select('id,sequence,next_at').eq('status','queued').lte('next_at',new Date().toISOString()).order('next_at').limit(20);
   if(error)throw Error('Pending background work could not be checked.');
   for(const row of data)await dispatchBackground(row);

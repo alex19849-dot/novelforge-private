@@ -26,6 +26,15 @@ assert.equal(reconciliationExpired(new Date(now-3600000).toISOString(),11,now),f
 assert.equal(reconciliationExpired(new Date(now-25*3600000).toISOString(),11,now),true);
 const savedFetch=globalThis.fetch;process.env.BUFFER_API_KEY=secret;
 try{
+ const previousEnvironment=process.env.VERCEL_ENV;
+ process.env.VERCEL_ENV='preview';
+ try{
+  globalThis.fetch=async()=>assert.fail('A preview mutation must never reach Buffer');
+  await assert.rejects(()=>createBufferPost({channelId:'channel'}),/disabled in preview/);
+ }finally{
+  if(previousEnvironment===undefined)delete process.env.VERCEL_ENV;
+  else process.env.VERCEL_ENV=previousEnvironment;
+ }
  const accepted={id:'accepted',channelId:'channel',status:'sending',createdAt:new Date(now).toISOString()};
  globalThis.fetch=async()=>Response.json({data:{createPost:{__typename:'PostActionSuccess',post:accepted}},errors:[{message:'Optional decoration failed',path:['createPost','post','externalLink']}]});
  assert.equal((await createBufferPost({channelId:'channel'})).id,'accepted');
@@ -50,18 +59,19 @@ console.log('PASS: signed/expired maintenance requests, healthy/paused/stale wor
 // Exercise the actual recovery operation, including pause and concurrent CAS.
 const recoverySource=readFileSync(new URL('../lib/social-publishing-server.ts',import.meta.url),'utf8');
 const recoveryCode=stripTypeScriptTypes(recoverySource.slice(recoverySource.indexOf('export async function recoverPublisher')).replace('export async function','async function'));
-async function recoveryCase({enabled=true,stale=true,loseClaim=false,failStart=false}={}){
+async function recoveryCase({enabled=true,stale=true,loseClaim=false,failStart=false,preview=false}={}){
  let state={user_id:'owner',enabled,lease:'old',generation:3,worker_version:PUBLISHER_VERSION,heartbeat_at:new Date(now-(stale?9:0)*60000).toISOString(),updated_at:new Date(now).toISOString(),workflow_run_id:'old-run'};
  let starts=0;
  const db={from(){let updates=null,filters=[];const query={select(){return query;},eq(key,value){filters.push([key,value]);return query;},is(key,value){filters.push([key,value]);return query;},update(value){updates=value;return query;},async maybeSingle(){return {data:{...state},error:null};},then(resolve){if(loseClaim&&updates?.lease){state.enabled=false;}const matches=filters.every(([key,value])=>state[key]===value);if(updates&&matches)state={...state,...updates};return Promise.resolve({data:matches?[{user_id:'owner'}]:[],error:null}).then(resolve);}};return query;}};
- const context=vm.createContext({jobAdmin:()=>db,PUBLISHER_VERSION,publisherNeedsRecovery,randomUUID:()=> 'replacement',publishSocialCalendar:()=>{},start:async()=>{starts++;if(failStart)throw Error('Simulated outage');return {runId:'replacement-run'};}});
+ const context=vm.createContext({process:{env:{VERCEL_ENV:preview?'preview':'production'}},jobAdmin:()=>db,PUBLISHER_VERSION,publisherNeedsRecovery,randomUUID:()=> 'replacement',isQueueRun:()=>false,recordRun:async(_owner,lease)=>{starts++;if(failStart)throw Error('Simulated outage');state.workflow_run_id='replacement-run';assert.equal(state.lease,lease);return 'replacement-run';}});
  vm.runInContext(recoveryCode,context);
  if(failStart)await assert.rejects(()=>context.recoverPublisher('owner'));else await context.recoverPublisher('owner');
  return {state,starts};
 }
+assert.equal((await recoveryCase({preview:true})).starts,0);
 assert.equal((await recoveryCase({enabled:false})).starts,0);
 assert.equal((await recoveryCase({stale:false})).starts,0);
 assert.equal((await recoveryCase({loseClaim:true})).starts,0);
 let recovery=await recoveryCase();assert.equal(recovery.starts,1);assert.equal(recovery.state.lease,'replacement');assert.equal(recovery.state.workflow_run_id,'replacement-run');
-recovery=await recoveryCase({failStart:true});assert.equal(recovery.state.enabled,true);assert.match(recovery.state.last_error,/retrying/);
+recovery=await recoveryCase({failStart:true});assert.equal(recovery.state.enabled,true);assert.match(recovery.state.last_error,/recovery/);
 console.log('PASS: actual worker replacement preserves pause, rejects a lost recovery claim, fences the old lease, and keeps recovery enabled after a start failure.');

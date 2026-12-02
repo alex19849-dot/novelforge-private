@@ -4,11 +4,16 @@ import type {SocialPlatform} from './social-calendar';
 export type MetricValue={type:string;value:number;unit:string;name?:string};
 export type PerformancePost={id:string;platform:SocialPlatform;media_type:string|null;book_slug:string;published_at:string;scheduled_at:string;content_metadata?:Partial<ContentMetadata>;};
 export type MetricSnapshot={post_id:string;provider_updated_at:string;metrics:Record<string,number>;};
+const RETENTION_RATES = ['completionRate', 'earlyRetentionRate'] as const;
+const isPercentage = (value: number | undefined): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
+
 export function normaliseMetrics(values:unknown):Record<string,number> {
  const result:Record<string,number>={};
  if(!Array.isArray(values))return result;
  for(const item of values as MetricValue[]){
   if(typeof item?.type!=='string'||!/^[a-zA-Z][a-zA-Z0-9_]{0,60}$/.test(item.type)||typeof item.value!=='number'||!Number.isFinite(item.value)||item.value<0||!['count','percentage'].includes(item.unit)||item.unit==='percentage'&&item.value>100)continue;
+  if(RETENTION_RATES.some(metric=>metric===item.type)&&item.unit!=='percentage')continue;
   result[item.type]=item.value;
  }
  return result;
@@ -45,6 +50,7 @@ export function buildLearningReport(posts:PerformancePost[],snapshots:MetricSnap
  const platforms:PlatformLearning[]=[];
  for(const platform of ['facebook','instagram','tiktok','youtube'] as SocialPlatform[]){
   const measured=new Map<string,Measured>();
+  const watchSecondsPosts=new Set<string>();
   const current=observations.filter(p=>p.post.platform===platform).sort((a,b)=>Date.parse(a.snapshot.provider_updated_at)-Date.parse(b.snapshot.provider_updated_at));
   for(const item of current){
    const peers=current.filter(p=>p.post.id!==item.post.id&&p.bucket===item.bucket&&p.post.media_type===item.post.media_type);
@@ -54,6 +60,27 @@ export function buildLearningReport(posts:PerformancePost[],snapshots:MetricSnap
    const engagements:{value:number;weight:number}[]=[];
    for(const [metric,weight] of [['comments',3],['shares',3],['saves',2],['reactions',1]] as const){const score=relativeMetric(item,peers,metric,2);if(score!=null)engagements.push({value:score,weight});}
    if(engagements.length)pieces.push({value:engagements.reduce((s,e)=>s+e.value*e.weight,0)/engagements.reduce((s,e)=>s+e.weight,0),weight:.35});
+   if(item.post.media_type==='video'){
+    let hasRetentionScore=false;
+    for(const metric of RETENTION_RATES){
+     if(!isPercentage(item.snapshot.metrics[metric]))continue;
+     const score=relativeMetric(item,peers.filter(peer=>isPercentage(peer.snapshot.metrics[metric])),metric,5);
+     if(score!=null){
+      pieces.push({value:score,weight:.45});
+      hasRetentionScore=true;
+      break;
+     }
+    }
+    // Buffer documents this metric as seconds for TikTok and can report zero
+    // when the network omitted a value. Average watch time is not completion.
+    if(!hasRetentionScore&&platform==='tiktok'&&item.snapshot.metrics.averageTimeWatched>0){
+     const seconds=relativeMetric(item,peers.filter(peer=>peer.snapshot.metrics.averageTimeWatched>0),'averageTimeWatched',1);
+     if(seconds!=null){
+      pieces.push({value:seconds,weight:.3});
+      watchSecondsPosts.add(item.post.id);
+     }
+    }
+   }
    const discovery=pieces.length?pieces.reduce((s,p)=>s+p.value*p.weight,0)/pieces.reduce((s,p)=>s+p.weight,0):null;
    // API-reported post/link clicks are a click signal, never a purchase or royalty.
    let conversion:number|null=null;
@@ -83,7 +110,7 @@ export function buildLearningReport(posts:PerformancePost[],snapshots:MetricSnap
   });
   const winners=attributes.filter(a=>a.attribute==='family'&&a.ready&&a.discovery!=null).sort((a,b)=>b.discovery!-a.discovery!);
   const summary=winners.length?`Evidence is influencing future ${platform} batches. Patterns are associations, not proof of cause.`:`Collecting evidence: ${measured.size} comparable posts. No performance-led changes yet.`;
-  const result:PlatformLearning={platform,eligible_posts:measured.size,attributes,weights:{...BASE_WEIGHTS},summary};
+  const result:PlatformLearning={platform,eligible_posts:measured.size,watch_seconds_posts:watchSecondsPosts.size,attributes,weights:{...BASE_WEIGHTS},summary};
   result.weights=familyWeights(settings,result);platforms.push(result);
  }
  return {version:1,updated_at:now.toISOString(),source_updated_at:newest?new Date(newest).toISOString():null,snapshot_posts:available.size,platforms};

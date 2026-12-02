@@ -11,6 +11,7 @@ import { jobAdmin } from "../../../../lib/social-job-db";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 export async function POST(request: Request) {
+  if (process.env.VERCEL_ENV === 'preview') return Response.json({error:'Live publishing is disabled in preview deployments.'},{status:403});
   if (
     !validMaintenanceSignature(
       request.headers.get("x-maintenance-at"),

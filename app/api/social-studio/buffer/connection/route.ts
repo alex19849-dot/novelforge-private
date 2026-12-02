@@ -10,6 +10,7 @@ function json(body: unknown, status = 200) {
 }
 
 export async function POST(request: Request) {
+  if (process.env.VERCEL_ENV === 'preview') return Response.json({error:'Live publishing is disabled in preview deployments.'},{status:403});
   const token = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!token) return json({ error: "Sign in to NovelForge before checking Buffer." }, 401);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

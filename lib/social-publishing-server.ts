@@ -17,6 +17,7 @@ async function recordRun(owner:string,lease:string) {
 }
 export async function wakePublisher(owner:string) {await recoverPublisher(owner,true);}
 export async function enablePublisher(owner:string,platforms?:SocialPlatform[]) {
+  if (process.env.VERCEL_ENV === 'preview') throw Error('Live publishing is disabled in preview deployments.');
   const db=jobAdmin();
   const {data:previous,error}=await db.from('social_publishing_settings').select('*').eq('user_id',owner).maybeSingle();
   if(error||!previous?.preflight_at||previous.test_drafts?.length)throw Error('Buffer draft checks must finish before automatic publishing can be enabled.');
@@ -29,6 +30,7 @@ export async function enablePublisher(owner:string,platforms?:SocialPlatform[]) 
 // Calendar edits fence the previous sleeper and queue a fresh due-time check.
 // Maintenance recognises a healthy long sleep or empty calendar as intentional.
 export async function recoverPublisher(owner:string,force=false) {
+  if (process.env.VERCEL_ENV === 'preview') return {restarted:false};
   const db=jobAdmin(),current=await db.from('social_publishing_settings').select('*').eq('user_id',owner).maybeSingle();
   if(current.error)throw Error('Publisher recovery could not read its state.');
   const previous=current.data;
