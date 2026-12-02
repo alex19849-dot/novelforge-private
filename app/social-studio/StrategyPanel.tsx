@@ -5,7 +5,7 @@ import {DEFAULT_STRATEGY,FAMILIES,FAMILY_LABELS,familyWeights} from '../../lib/s
 import type {ContentFamily,StrategySettings,LearningReport} from '../../lib/social-strategy';
 type State={coverage?:{checked_at?:string;requested?:number;received?:number;usable?:number;complete?:boolean};status:string;last_collected_at:string|null;last_error:string;report:LearningReport|Record<string,never>};
 const input='mt-1 w-full rounded-xl border border-white/15 bg-neutral-950 px-3 py-2';
-export default function StrategyPanel({books}:{books:{slug:string;title:string}[]}){
+export default function StrategyPanel({books,mode}:{books:{slug:string;title:string}[];mode:'settings'|'analytics'}){
  const [settings,setSettings]=useState<StrategySettings>(DEFAULT_STRATEGY),[state,setState]=useState<State|null>(null),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
  const account=useRef<string|null>(null),dirty=useRef(false),mounted=useRef(true),epoch=useRef(0);
  const load=useCallback(async()=>{
@@ -30,8 +30,9 @@ export default function StrategyPanel({books}:{books:{slug:string;title:string}[
  }
  function change(patch:Partial<StrategySettings>){dirty.current=true;setSettings(previous=>({...previous,...patch}));}
  const report=state?.report?.version===1?state.report as LearningReport:null;
- return <section aria-labelledby="strategy-title" className="mt-5 rounded-2xl border border-white/10 bg-neutral-900/60 p-4 sm:p-5">
-  <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 id="strategy-title" className="text-xl font-bold">Your content strategy</h3><p className="mt-1 text-sm text-neutral-300">Reader entertainment, real book hooks and selective promotion.</p></div><button type="button" disabled={!ready||busy||state?.status==='collecting'} onClick={()=>void action('refresh')} className="rounded-xl border border-white/15 px-3 py-2 text-sm disabled:opacity-40">{state?.status==='collecting'?'Collecting analytics…':'Refresh analytics'}</button></div>
+ return <section aria-labelledby={`strategy-title-${mode}`} className="mt-5 rounded-2xl border border-white/10 bg-neutral-900/60 p-4 sm:p-5">
+  <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 id={`strategy-title-${mode}`} className="text-xl font-bold">{mode==='analytics'?'Performance analytics':'Your content strategy'}</h3><p className="mt-1 text-sm text-neutral-300">{mode==='analytics'?'Compare published posts and see what is influencing future batches.':'Choose the formats and topics used for future campaigns.'}</p></div>{mode==='analytics'&&<button type="button" disabled={!ready||busy||state?.status==='collecting'} onClick={()=>void action('refresh')} className="rounded-xl border border-white/15 px-3 py-2 text-sm disabled:opacity-40">{state?.status==='collecting'?'Collecting analytics…':'Refresh analytics'}</button>}</div>
+  {mode==='analytics'&&<>
   <p className="mt-3 text-sm text-pink-200">{report?`${report.snapshot_posts} published posts have real performance data.`:'Waiting for the first analytics collection.'} {settings.adaptive?'Future batches adapt once there is enough evidence.':'Performance-led adjustments are paused.'}</p>
   {report&&<div className="mt-3 grid gap-3 sm:grid-cols-3">{report.platforms.map(platform=>{
    const patterns=platform.attributes.filter(a=>a.ready&&a.attribute==='family'&&(a.discovery!=null||a.conversion!=null)).sort((a,b)=>(b.discovery??0)-(a.discovery??0)).slice(0,2);
@@ -43,7 +44,8 @@ export default function StrategyPanel({books}:{books:{slug:string;title:string}[
   {report?.source_updated_at&&Date.now()-Date.parse(report.source_updated_at)>72*3600000&&<p className="mt-2 text-sm text-amber-200">The latest provider measurements are over three days old. Treat these patterns as historical.</p>}
   {state?.coverage?.checked_at&&<p className="mt-1 text-xs text-neutral-400">Latest collection: {state.coverage.received??0}/{state.coverage.requested??0} posts retrieved, {state.coverage.usable??0} with usable measurements{state.coverage.complete?'':' (partial)'}. Missing measurements are not counted as zero.</p>}
   {state?.last_error&&<p role="status" className="mt-2 text-sm text-amber-200">{state.last_error}</p>}
-  <details className="mt-4"><summary className="cursor-pointer font-semibold">Change strategy and exclusions</summary><form onSubmit={event=>{event.preventDefault();void action('save');}} className="mt-3 space-y-4">
+  </>}
+  {mode==='settings'&&<details className="mt-4"><summary className="cursor-pointer font-semibold">Change strategy and exclusions</summary><form onSubmit={event=>{event.preventDefault();void action('save');}} className="mt-3 space-y-4">
    <fieldset disabled={!ready||busy} className="space-y-4">
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.adaptive} onChange={event=>change({adaptive:event.target.checked})}/>Let measured results influence future batches</label>
     <label className="block text-sm">Starting direct promotion share: {settings.promotion_percent}%<input type="range" min="0" max="70" step="5" value={settings.promotion_percent} onChange={event=>change({promotion_percent:Number(event.target.value)})} className="mt-2 block w-full"/></label>
@@ -53,7 +55,7 @@ export default function StrategyPanel({books}:{books:{slug:string;title:string}[
     <p className="text-xs text-neutral-400">These controls affect future generation. Existing approved posts stay as you approved them. Book priorities still rotate the catalogue.</p>
     <button type="submit" className="rounded-xl bg-pink-500 px-4 py-2 font-semibold disabled:opacity-40">{busy?'Saving…':'Save strategy'}</button>
    </fieldset>
-  </form></details>
+  </form></details>}
   <div aria-live="polite">{message&&<p className="mt-3 text-sm text-emerald-300">{message}</p>}{error&&<p role="alert" className="mt-3 text-sm text-red-200">{error}</p>}</div>
  </section>;
 }

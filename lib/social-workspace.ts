@@ -1,5 +1,5 @@
 import type {CalendarPost} from './social-calendar';
-export type StudioView='scheduled'|'drafts'|'issues'|'create'|'history'|'settings';
+export type StudioView='overview'|'analytics'|'scheduled'|'drafts'|'issues'|'create'|'history'|'settings';
 export type StudioCounts={scheduled:number;drafts:number;issues:number;history:number};
 export function postSection(post:CalendarPost,publicationState?:string,now=Date.now()):'scheduled'|'drafts'|'issues'|'history'|'discarded'{
  if(post.status==='cancelled')return 'discarded';

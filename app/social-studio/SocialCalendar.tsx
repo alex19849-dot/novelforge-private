@@ -7,6 +7,7 @@ import StrategyPanel from './StrategyPanel';
 import BufferConnection from './BufferConnection';
 import StudioDialog from './StudioDialog';
 import StudioPostCard from './StudioPostCard';
+import StudioOverview from './StudioOverview';
 import {postSection,workspaceGroups} from '../../lib/social-workspace';
 import type {StudioView,StudioCounts} from '../../lib/social-workspace';
 import {editedMetadata} from '../../lib/social-strategy';
@@ -36,6 +37,11 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
   const start = londonDate();
   const selected = londonDate();
   const [platform, setPlatform] = useState('all');
+  const [libraryQuery, setLibraryQuery] = useState('');
+  const [libraryScope, setLibraryScope] = useState<'published'|'media'>('media');
+  const [plannerLayout, setPlannerLayout] = useState<'list'|'calendar'>('list');
+  const [calendarStart, setCalendarStart] = useState(start);
+  const [calendarDay, setCalendarDay] = useState<string|null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -287,14 +293,29 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
   const buckets={scheduled:posts.filter(p=>postSection(p,publicationStates[p.id])==='scheduled'),drafts:posts.filter(p=>postSection(p,publicationStates[p.id])==='drafts'),issues:posts.filter(p=>postSection(p,publicationStates[p.id])==='issues'),history:posts.filter(p=>postSection(p,publicationStates[p.id])==='history')};
   const counts={scheduled:buckets.scheduled.length,drafts:buckets.drafts.length,issues:buckets.issues.length,history:buckets.history.length};
   useEffect(()=>{onCounts?.(counts);},[counts.scheduled,counts.drafts,counts.issues,counts.history,onCounts]);
-  const listingView=view==='scheduled'||view==='drafts'||view==='issues'||view==='history';
-  const listed=listingView?buckets[view].filter(p=>platform==='all'||p.platform===platform):[];
+  const plannerView=view==='scheduled'||view==='drafts'||view==='issues';
+  const listingView=plannerView||view==='history';
+  const libraryPosts=libraryScope==='published'?buckets.history:posts.filter(post=>post.status!=='cancelled'&&(post.media_path||post.status==='published'));
+  const candidates=view==='history'?libraryPosts:plannerView?buckets[view]:[];
+  const query=libraryQuery.trim().toLowerCase();
+  const filtered=candidates.filter(post=>(platform==='all'||post.platform===platform)&&
+    (view!=='history'||!query||[post.title,post.book_title,post.caption,...post.hashtags].some(text=>text?.toLowerCase().includes(query))));
+  const calendarMode=plannerView&&plannerLayout==='calendar';
+  const listed=calendarMode?filtered.filter(post=>post.scheduled_at&&(
+    calendarDay?londonDate(post.scheduled_at)===calendarDay:
+      londonDate(post.scheduled_at)>=calendarStart&&londonDate(post.scheduled_at)<addDays(calendarStart,7)
+  )):filtered;
   const groups=workspaceGroups(listed);
   if(view==='history')groups.reverse();
-  const headings={scheduled:['Scheduled','Your approved posts, in posting order.'],drafts:['Drafts','Review the artwork and caption before anything goes out.'],issues:['Issues','Only current posts that need your attention.'],history:['Published','A record of what has already gone out.']};
+  const headings={scheduled:['Scheduled','Your approved posts, in posting order.'],drafts:['Drafts','Review the artwork and caption before anything goes out.'],issues:['Issues','Only current posts that need your attention.'],history:['Content library','Find saved artwork, videos, captions and published posts.']};
   return <section id="social-calendar" aria-label="Post workspace" className="scroll-mt-40">
     <PublishingPanel posts={posts} onEnabledChange={setPublishingEnabled} onStatesChange={setPublicationStates} onReload={()=>void load(true)} mode={view==='settings'?'settings':view==='issues'?'issues':view==='history'?'history':'compact'} onManage={()=>onNavigate?.('settings')} demo={Boolean(demoPosts)}/>
-    {view==='settings'&&<div className="space-y-5"><BufferConnection/><details className="rounded-2xl border border-white/10 bg-neutral-900/60 p-5"><summary className="cursor-pointer font-semibold">Content strategy & analytics</summary><StrategyPanel books={books}/></details><details className="rounded-2xl border border-white/10 bg-neutral-900/60 p-5"><summary className="cursor-pointer font-semibold">Backing music</summary><p className="mt-3 text-sm leading-6 text-neutral-400">New TikTok and YouTube clips use licensed backing music. Prepare existing silent drafts here.</p><button type="button" disabled={loading||saving||planning||mediaBusy||!musicNeeded} onClick={()=>void startGeneration('music')} className={`${buttonClass} mt-3`}>Prepare music ({musicNeeded})</button></details></div>}
+    {view==='overview'&&<StudioOverview counts={counts} scheduled={buckets.scheduled} loading={loading} onNavigate={onNavigate}/>}
+    {view==='analytics'&&<StrategyPanel books={books} mode="analytics"/>}
+    {plannerView&&<div className="mt-5 flex flex-wrap gap-2" role="group" aria-label="Planner views">
+      {(['scheduled','drafts','issues'] as const).map(tab=><button key={tab} type="button" aria-pressed={view===tab} onClick={()=>{setCalendarDay(null);onNavigate?.(tab);}} className={`${buttonClass} capitalize ${view===tab?'bg-fuchsia-200 text-[#240d26] hover:bg-fuchsia-100':''}`}>{tab} ({counts[tab]})</button>)}
+    </div>}
+    {view==='settings'&&<div className="space-y-5"><BufferConnection/><details className="rounded-2xl border border-white/10 bg-neutral-900/60 p-5"><summary className="cursor-pointer font-semibold">Content strategy</summary><StrategyPanel books={books} mode="settings"/></details><details className="rounded-2xl border border-white/10 bg-neutral-900/60 p-5"><summary className="cursor-pointer font-semibold">Backing music</summary><p className="mt-3 text-sm leading-6 text-neutral-400">New TikTok and YouTube clips use licensed backing music. Prepare existing silent drafts here.</p><button type="button" disabled={loading||saving||planning||mediaBusy||!musicNeeded} onClick={()=>void startGeneration('music')} className={`${buttonClass} mt-3`}>Prepare music ({musicNeeded})</button></details></div>}
     {view==='create'&&!demoPosts&&(
       <section aria-labelledby="campaign-heading" className="my-6 space-y-4 rounded-2xl border border-rose-300/20 bg-neutral-900/60 p-5">
         <h2 id="campaign-heading" className="text-xl font-semibold">Plan a campaign</h2>
@@ -345,8 +366,34 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
     )}
     {listingView&&<>
       <div className="mb-6 mt-5 flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-2xl font-semibold tracking-tight">{headings[view][0]}</h2><p className="mt-2 text-sm text-neutral-400">{headings[view][1]}</p></div><div className="flex flex-wrap items-center gap-2">{view==='drafts'&&<button type="button" disabled={saving||Boolean(editor)} onClick={()=>{setEditor(fresh());setConfirmDelete(false);}} className={buttonClass}>Upload a post</button>}<label className="text-sm"><span className="sr-only">Filter by platform</span><select aria-label="Filter by platform" value={platform} onChange={event=>setPlatform(event.target.value)} className="rounded-xl border border-white/10 bg-neutral-900 px-3 py-2.5 text-sm"><option value="all">All platforms</option>{SOCIAL_PLATFORMS.map(p=><option key={p} value={p}>{p}</option>)}</select></label><button type="button" onClick={()=>void load()} disabled={loading||saving} className={buttonClass}>Refresh</button></div></div>
+      {view==='history'&&<div className="mb-5 flex flex-wrap items-center gap-3">
+        <label className="min-w-48 flex-1 text-sm">Search library<input type="search" className={inputClass} value={libraryQuery} onChange={event=>setLibraryQuery(event.target.value)} placeholder="Book, caption or hashtag"/></label>
+        <label className="text-sm">Show<select className={inputClass} value={libraryScope} onChange={event=>setLibraryScope(event.target.value==='published'?'published':'media')}><option value="media">Saved media and published posts</option><option value="published">Published only</option></select></label>
+      </div>}
+      {plannerView&&<div className="mb-5 space-y-3">
+        <div className="flex gap-2" role="group" aria-label="Planner layout">
+          {(['list','calendar'] as const).map(layout=><button key={layout} type="button" aria-pressed={plannerLayout===layout} onClick={()=>setPlannerLayout(layout)} className={`${buttonClass} capitalize ${plannerLayout===layout?'border-fuchsia-200 text-fuchsia-200':''}`}>{layout}</button>)}
+        </div>
+        {calendarMode&&<div className="space-y-3 rounded-2xl border border-white/10 bg-[#211425] p-3 sm:p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <button className={buttonClass} type="button" onClick={()=>{setCalendarStart(addDays(calendarStart,-7));setCalendarDay(null);}}>Previous week</button>
+            <button className={buttonClass} type="button" onClick={()=>{setCalendarStart(addDays(calendarStart,7));setCalendarDay(null);}}>Next week</button>
+            {calendarDay&&<button className={buttonClass} type="button" onClick={()=>setCalendarDay(null)}>Show whole week</button>}
+          </div>
+          <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+            {Array.from({length:7},(_,offset)=>addDays(calendarStart,offset)).map(day=>{
+              const count=filtered.filter(post=>post.scheduled_at&&londonDate(post.scheduled_at)===day).length;
+              return <button key={day} type="button" aria-pressed={calendarDay===day} onClick={()=>setCalendarDay(day===calendarDay?null:day)}
+                className={`rounded-lg border p-2 text-sm ${calendarDay===day?'border-fuchsia-200 bg-fuchsia-200 text-[#240d26]':'border-white/15 hover:border-fuchsia-200'}`}>
+                <time dateTime={day} className="block font-medium">{new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(day))}</time>
+                <span className="text-xs">{count} {count===1?'post':'posts'}</span>
+              </button>;
+            })}
+          </div>
+        </div>}
+      </div>}
       {view==='drafts'&&readyPosts.length>0&&<div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-white/10 p-3"><button type="button" disabled={saving||planning||mediaBusy||Boolean(editor)} onClick={()=>void setBatchApproval(true)} className="rounded-xl bg-rose-200 px-4 py-2.5 text-sm font-semibold text-neutral-950">Approve ready drafts ({readyPosts.length})</button>{undoBatch.length>0&&<button type="button" onClick={()=>void setBatchApproval(false)} className={buttonClass}>Undo approval</button>}<span className="text-xs text-neutral-400">Review each preview before approving a batch.</span></div>}
-      {loading?<p role="status" className="py-16 text-center text-neutral-400">Loading your posts…</p>:groups.length?<div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-3">{groups.map(group=><StudioPostCard key={group[0].campaign_id||group[0].id} posts={group} states={publicationStates} onEdit={edit} disabled={saving||planning||mediaBusy||Boolean(editor)}/>)}</div>:<div className="flex min-h-[380px] flex-col items-center justify-center rounded-3xl border border-dashed border-white/15 bg-gradient-to-b from-neutral-900/60 to-neutral-950 px-6 py-16 text-center"><span aria-hidden="true" className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 text-3xl text-rose-200">{view==='issues'?'✓':view==='history'?'↗':'▧'}</span><h3 className="text-2xl font-semibold">{view==='scheduled'?'A clean slate. Nothing scheduled.':view==='drafts'?'Your drafts start here.':view==='issues'?'No post issues.':'No published posts in this view.'}</h3><p className="mt-3 max-w-md text-sm leading-6 text-neutral-400">{view==='issues'?'There are no current posts needing attention. Discarded posts stay out of your workspace.':view==='history'?'Published posts will appear here with their saved captions and media.':'Create a post, check the artwork and caption, then choose when it goes out.'}</p>{(view==='scheduled'||view==='drafts')&&<button type="button" onClick={()=>onNavigate?.('create')} className="mt-7 rounded-xl bg-rose-200 px-5 py-3 text-sm font-semibold text-neutral-950 hover:bg-rose-100">Create a post</button>}</div>}
+      {loading?<p role="status" className="py-16 text-center text-neutral-400">Loading your posts…</p>:groups.length?<div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-3">{groups.map(group=><StudioPostCard key={group[0].campaign_id||group[0].id} posts={group} states={publicationStates} onEdit={edit} disabled={saving||planning||mediaBusy||Boolean(editor)}/>)}</div>:<div className="flex min-h-[380px] flex-col items-center justify-center rounded-3xl border border-dashed border-white/15 bg-gradient-to-b from-neutral-900/60 to-neutral-950 px-6 py-16 text-center"><span aria-hidden="true" className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 text-3xl text-rose-200">{view==='issues'?'✓':view==='history'?'↗':'▧'}</span><h3 className="text-2xl font-semibold">{view==='scheduled'?'A clean slate. Nothing scheduled.':view==='drafts'?'Your drafts start here.':view==='issues'?'No post issues.':'No matching library posts.'}</h3><p className="mt-3 max-w-md text-sm leading-6 text-neutral-400">{view==='issues'?'There are no current posts needing attention. Discarded posts stay out of your workspace.':view==='history'?'Try a different search or platform filter.':'Create a post, check the artwork and caption, then choose when it goes out.'}</p>{(view==='scheduled'||view==='drafts')&&<button type="button" onClick={()=>onNavigate?.('create')} className="mt-7 rounded-xl bg-rose-200 px-5 py-3 text-sm font-semibold text-neutral-950 hover:bg-rose-100">Create a post</button>}</div>}
     </>}
 
     <div aria-live="polite">{!editor&&error&&<p role="alert" className="my-4 rounded-xl border border-red-400/20 bg-red-500/10 p-4 text-sm text-red-200">{error}</p>}{notice&&<p role="status" className="my-4 rounded-xl bg-emerald-400/10 p-4 text-sm text-emerald-200">{notice}</p>}</div>
