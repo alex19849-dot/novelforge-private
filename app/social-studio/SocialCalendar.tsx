@@ -17,7 +17,7 @@ import type { CalendarPost, CalendarSeed, SocialPlatform } from '../../lib/socia
 
 type BackgroundJob = { id:string; start_date:string; job_type:'plan'|'media'; operation?:string; status:'generating'|'completed'|'failed'|'paused'; completed_tasks:number; total_tasks:number; created_count:number; error_message:string; cancel_requested:boolean };
 
-type Book = { slug: string; title: string };
+type Book = { slug: string; title: string; coverUrl?: string };
 type Editor = {
   id: string; existing: CalendarPost | null; campaignId: string; bookSlug: string; bookTitle: string;
   platform: SocialPlatform; postType: string; title: string; caption: string; hashtags: string;
@@ -47,7 +47,7 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
   const [planStart, setPlanStart] = useState(() => londonDate());
   const [planBook, setPlanBook] = useState('all');
   const [planPlatforms, setPlanPlatforms] = useState<SocialPlatform[]>([...AUTOMATED_PLATFORMS]);
-  const [planGuidance, setPlanGuidance] = useState('');
+  const [planDays, setPlanDays] = useState<7|30>(7);
   const [planning, setPlanning] = useState(false);
   const [mediaBusy, setMediaBusy] = useState(false);
   const [job, setJob] = useState<BackgroundJob | null>(null);
@@ -59,7 +59,7 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
   const visiblePosts = useMemo(() => posts.filter(post => platform === 'all' || post.platform === platform), [posts, platform]);
   const approvalDrafts = visiblePosts.filter(post => post.status === 'draft' && (!post.scheduled_at || Date.parse(post.scheduled_at) > Date.now()));
   const readyPosts = approvalDrafts.filter(post => !post.quality_notes?.trim() && readyForApproval(post));
-  const musicNeeded = posts.filter(post=>(post.platform==='tiktok'||post.platform==='youtube') && ['draft','approved'].includes(post.status) && post.media_path && post.scheduled_at && Date.parse(post.scheduled_at)>Date.now() && !musicForPath(post.media_path)).length;
+  const musicNeeded = posts.filter(post=>(post.platform==='tiktok'||post.platform==='youtube') && post.status==='draft' && post.media_path && post.scheduled_at && Date.parse(post.scheduled_at)>Date.now() && !musicForPath(post.media_path)).length;
   const missingMediaGroups = useMemo(() => new Set(posts.filter(post => post.status === 'draft' && post.planned_media_type && !post.media_path && post.scheduled_at && londonDate(post.scheduled_at) >= start && londonDate(post.scheduled_at) < addDays(start, 30)).map(post => `${post.campaign_id}:${post.book_slug}:${(post.platform==='tiktok'||post.platform==='youtube') ? 'portrait' : 'feed'}:${post.planned_media_type}:${post.creative_brief}`)).size, [posts, start]);
 
   async function load(silent = false) {
@@ -244,17 +244,17 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
     if (generatingRef.current || savingRef.current || editor) return;
     generatingRef.current = true; setError(''); setNotice('');
     if (kind === 'plan') setPlanning(true); else setMediaBusy(true);
-    const firstDay = kind === 'plan' ? planStart : start;
+    const firstDay = kind === 'music' ? start : planStart;
     let accepted = false;
     try {
       const { data } = await supabase.auth.getSession();
       if (!data.session) throw new Error('Sign in again before starting generation.');
-      const storageKey = `novelforge-background:${data.session.user.id}:${kind}:${firstDay}:${onlyPost?.id ?? 'all'}`;
+      const storageKey = `novelforge-background:${data.session.user.id}:${kind}:${firstDay}:${planDays}:${onlyPost?.id ?? 'all'}`;
       const runId = localStorage.getItem(storageKey) || crypto.randomUUID();
       localStorage.setItem(storageKey, runId);
       const response = await fetch(`/api/social-studio/${kind}`, {
         method:'POST', headers:{Authorization:`Bearer ${data.session.access_token}`,'Content-Type':'application/json'},
-        body:JSON.stringify({runId,start:firstDay,platforms:planPlatforms,books:planBook === 'all' ? [] : [planBook],guidance:planGuidance,postId:onlyPost?.id}),
+        body:JSON.stringify({runId,start:firstDay,platforms:planPlatforms,books:planBook === 'all' ? [] : [planBook],days:planDays,postId:onlyPost?.id}),
         signal:AbortSignal.timeout(55000),
       });
       const result = await response.json();
@@ -269,8 +269,6 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
       if (!accepted) { generatingRef.current = false; setPlanning(false); setMediaBusy(false); }
     }
   }
-  const generateMonth = () => startGeneration('plan');
-  const generateMedia = (post?:CalendarPost) => startGeneration('media',post);
   async function pauseGeneration() {
     if (!job) return;
     try {
@@ -297,6 +295,54 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
   return <section id="social-calendar" aria-label="Post workspace" className="scroll-mt-40">
     <PublishingPanel posts={posts} onEnabledChange={setPublishingEnabled} onStatesChange={setPublicationStates} onReload={()=>void load(true)} mode={view==='settings'?'settings':view==='issues'?'issues':view==='history'?'history':'compact'} onManage={()=>onNavigate?.('settings')} demo={Boolean(demoPosts)}/>
     {view==='settings'&&<div className="space-y-5"><BufferConnection/><details className="rounded-2xl border border-white/10 bg-neutral-900/60 p-5"><summary className="cursor-pointer font-semibold">Content strategy & analytics</summary><StrategyPanel books={books}/></details><details className="rounded-2xl border border-white/10 bg-neutral-900/60 p-5"><summary className="cursor-pointer font-semibold">Backing music</summary><p className="mt-3 text-sm leading-6 text-neutral-400">New TikTok and YouTube clips use licensed backing music. Prepare existing silent drafts here.</p><button type="button" disabled={loading||saving||planning||mediaBusy||!musicNeeded} onClick={()=>void startGeneration('music')} className={`${buttonClass} mt-3`}>Prepare music ({musicNeeded})</button></details></div>}
+    {view==='create'&&!demoPosts&&(
+      <section aria-labelledby="campaign-heading" className="my-6 space-y-4 rounded-2xl border border-rose-300/20 bg-neutral-900/60 p-5">
+        <h2 id="campaign-heading" className="text-xl font-semibold">Plan a campaign</h2>
+        <p className="text-sm text-neutral-300">Generate platform-specific draft captions and briefs, then render artwork for review.</p>
+        <div className="flex flex-wrap gap-4">
+          <label className="grid gap-1 text-sm">Start date
+            <input type="date" min={start} value={planStart} onChange={event=>setPlanStart(event.target.value)} className="rounded-lg border border-white/20 bg-neutral-950 px-3 py-2" />
+          </label>
+          <label className="grid gap-1 text-sm">Campaign length
+            <select value={planDays} onChange={event=>setPlanDays(event.target.value==='30'?30:7)} className="rounded-lg border border-white/20 bg-neutral-950 px-3 py-2">
+              <option value={7}>7 days</option>
+              <option value={30}>30 days</option>
+            </select>
+          </label>
+        </div>
+        <fieldset className="flex flex-wrap gap-3 text-sm">
+          <legend className="mb-2 font-medium">Platforms</legend>
+          {SOCIAL_PLATFORMS.map(option=>(
+            <label key={option} className="flex items-center gap-2 capitalize">
+              <input type="checkbox" checked={planPlatforms.includes(option)} onChange={event=>setPlanPlatforms(event.target.checked?[...planPlatforms,option]:planPlatforms.filter(value=>value!==option))} />
+              {option}
+            </label>
+          ))}
+        </fieldset>
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">Choose a featured book</summary>
+          <div className="mt-3 flex flex-wrap items-start gap-3">
+            <button type="button" className={buttonClass} aria-pressed={planBook==='all'} onClick={()=>setPlanBook('all')}>Rotate all books</button>
+            {books.map(book=>(
+              <button type="button" key={book.slug} title={book.title} aria-label={book.title} aria-pressed={planBook===book.slug} onClick={()=>setPlanBook(book.slug)} className={`rounded-lg border p-1 ${planBook===book.slug?'border-rose-200':'border-white/10'}`}>
+                {book.coverUrl?<img src={book.coverUrl} alt="" className="h-20 w-14 rounded object-contain" />:book.title}
+              </button>
+            ))}
+          </div>
+        </details>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" disabled={loading||saving||planning||mediaBusy||!planPlatforms.length||!planStart} onClick={()=>void startGeneration('plan')} className="rounded-xl bg-rose-200 px-4 py-2 text-sm font-semibold text-neutral-950 disabled:opacity-40">Generate campaign drafts</button>
+          <button type="button" disabled={loading||saving||planning||mediaBusy||!planStart} onClick={()=>void startGeneration('media')} className={buttonClass}>Render missing artwork</button>
+        </div>
+        {job&&(
+          <div aria-live="polite" className="flex flex-wrap items-center gap-3 text-sm text-neutral-300">
+            <span>{job.job_type==='plan'?'Draft planning':'Media generation'} · {job.status} · {job.completed_tasks}/{job.total_tasks}</span>
+            {job.error_message&&<span>{job.error_message}</span>}
+            {job.status==='generating'&&!job.cancel_requested&&<button type="button" onClick={()=>void pauseGeneration()} className={buttonClass}>Pause generation</button>}
+          </div>
+        )}
+      </section>
+    )}
     {listingView&&<>
       <div className="mb-6 mt-5 flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-2xl font-semibold tracking-tight">{headings[view][0]}</h2><p className="mt-2 text-sm text-neutral-400">{headings[view][1]}</p></div><div className="flex flex-wrap items-center gap-2">{view==='drafts'&&<button type="button" disabled={saving||Boolean(editor)} onClick={()=>{setEditor(fresh());setConfirmDelete(false);}} className={buttonClass}>Upload a post</button>}<label className="text-sm"><span className="sr-only">Filter by platform</span><select aria-label="Filter by platform" value={platform} onChange={event=>setPlatform(event.target.value)} className="rounded-xl border border-white/10 bg-neutral-900 px-3 py-2.5 text-sm"><option value="all">All platforms</option>{SOCIAL_PLATFORMS.map(p=><option key={p} value={p}>{p}</option>)}</select></label><button type="button" onClick={()=>void load()} disabled={loading||saving} className={buttonClass}>Refresh</button></div></div>
       {view==='drafts'&&readyPosts.length>0&&<div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-white/10 p-3"><button type="button" disabled={saving||planning||mediaBusy||Boolean(editor)} onClick={()=>void setBatchApproval(true)} className="rounded-xl bg-rose-200 px-4 py-2.5 text-sm font-semibold text-neutral-950">Approve ready drafts ({readyPosts.length})</button>{undoBatch.length>0&&<button type="button" onClick={()=>void setBatchApproval(false)} className={buttonClass}>Undo approval</button>}<span className="text-xs text-neutral-400">Review each preview before approving a batch.</span></div>}

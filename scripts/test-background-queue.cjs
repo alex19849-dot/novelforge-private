@@ -18,6 +18,18 @@ const {processBackground}=load('lib/background-worker.ts',{
 function reset(){row={id:'queue:11111111-1111-4111-8111-111111111111',user_id:'owner',kind:'chapter',args:['id'],sequence:0,checkpoint:{},status:'queued',next_at:new Date(0).toISOString(),locked_at:null};calls=failed=0;sent=[];sendFails=false;advance=async()=>({done:true});}
 const msg=()=>({id:row.id,sequence:0});
 (async()=>{
+ reset();
+ const previousEnvironment=process.env.VERCEL_ENV;
+ process.env.VERCEL_ENV='preview';
+ try {
+  row.kind='publisher';
+  await assert.rejects(processBackground(msg()),/disabled in preview/);
+  assert.equal(row.status,'queued');
+  assert.equal(calls,0);
+ } finally {
+  if(previousEnvironment===undefined)delete process.env.VERCEL_ENV;
+  else process.env.VERCEL_ENV=previousEnvironment;
+ }
  reset();await processBackground(msg());await processBackground(msg());assert.equal(calls,1);assert.equal(row.status,'completed');
  reset();advance=async()=>({checkpoint:{phase:'next'}});await processBackground(msg());assert.equal(row.sequence,1);assert.equal(sent.length,1);await processBackground(msg());assert.equal(calls,1);assert.equal(sent.length,2,'Old delivery only redispatches the saved next stage');
  reset();let release,started;const ready=new Promise(r=>started=r);advance=async()=>{started();await new Promise(r=>release=r);return {done:true}};const first=processBackground(msg());await ready;await assert.rejects(processBackground(msg()),/already running/);release();await first;assert.equal(calls,1,'Concurrent delivery never invokes a second model stage');

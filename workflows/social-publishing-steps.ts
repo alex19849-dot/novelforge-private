@@ -48,6 +48,7 @@ async function failBeforeSubmission(post:CalendarPost,message:string) {
   }
 }
 export async function publishingTick(owner:string,lease:string,generation:number):Promise<{stop:boolean;delay:number|null}> {
+  if (process.env.VERCEL_ENV === 'preview') return {stop:true,delay:null};
   const db=jobAdmin(),worker=getWorkflowMetadata().workflowRunId;
   const {data:settings,error:settingsError}=await db.from('social_publishing_settings').select('*').eq('user_id',owner).single();
   if(settingsError) throw new Error('Publishing settings could not be loaded.');

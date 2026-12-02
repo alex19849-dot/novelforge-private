@@ -4,11 +4,16 @@ import type {SocialPlatform} from './social-calendar';
 export type MetricValue={type:string;value:number;unit:string;name?:string};
 export type PerformancePost={id:string;platform:SocialPlatform;media_type:string|null;book_slug:string;published_at:string;scheduled_at:string;content_metadata?:Partial<ContentMetadata>;};
 export type MetricSnapshot={post_id:string;provider_updated_at:string;metrics:Record<string,number>;};
+const RETENTION_RATES = ['completionRate', 'earlyRetentionRate'] as const;
+const isPercentage = (value: number | undefined): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
+
 export function normaliseMetrics(values:unknown):Record<string,number> {
  const result:Record<string,number>={};
  if(!Array.isArray(values))return result;
  for(const item of values as MetricValue[]){
   if(typeof item?.type!=='string'||!/^[a-zA-Z][a-zA-Z0-9_]{0,60}$/.test(item.type)||typeof item.value!=='number'||!Number.isFinite(item.value)||item.value<0||!['count','percentage'].includes(item.unit)||item.unit==='percentage'&&item.value>100)continue;
+  if(RETENTION_RATES.some(metric=>metric===item.type)&&item.unit!=='percentage')continue;
   result[item.type]=item.value;
  }
  return result;
@@ -54,6 +59,13 @@ export function buildLearningReport(posts:PerformancePost[],snapshots:MetricSnap
    const engagements:{value:number;weight:number}[]=[];
    for(const [metric,weight] of [['comments',3],['shares',3],['saves',2],['reactions',1]] as const){const score=relativeMetric(item,peers,metric,2);if(score!=null)engagements.push({value:score,weight});}
    if(engagements.length)pieces.push({value:engagements.reduce((s,e)=>s+e.value*e.weight,0)/engagements.reduce((s,e)=>s+e.weight,0),weight:.35});
+   if(item.post.media_type==='video'){
+    for(const metric of RETENTION_RATES){
+     if(!isPercentage(item.snapshot.metrics[metric]))continue;
+     const score=relativeMetric(item,peers.filter(peer=>isPercentage(peer.snapshot.metrics[metric])),metric,5);
+     if(score!=null){pieces.push({value:score,weight:.45});break;}
+    }
+   }
    const discovery=pieces.length?pieces.reduce((s,p)=>s+p.value*p.weight,0)/pieces.reduce((s,p)=>s+p.weight,0):null;
    // API-reported post/link clicks are a click signal, never a purchase or royalty.
    let conversion:number|null=null;

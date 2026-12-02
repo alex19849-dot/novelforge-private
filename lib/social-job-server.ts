@@ -31,6 +31,8 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
     const body=await request.json();
     const runId=body.runId;
     const date=body.start;
+    const days=body.days??30;
+    if((kind==='plan'||kind==='media')&&days!==7&&days!==30) return jobJson({error:'Choose a 7-day or 30-day window.'},400);
     if(typeof runId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(runId)||typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)) return jobJson({error:'Choose a valid start date.'},400);
     londonSchedule(date,'12:00');
     const {data:duplicate,error:duplicateError}=await admin.from('social_generation_runs').select('id,status,job_type').eq('id',runId).eq('user_id',user.id).maybeSingle();
@@ -42,10 +44,10 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
     let config:Record<string,unknown>;
     let tasks:{ordinal:number;request:unknown}[]=[];
     if(kind==='music') {
-      const {data:rows,error}=await admin.from('social_posts').select('*').eq('user_id',user.id).in('platform',['tiktok','youtube']).in('status',['draft','approved']).not('media_path','is',null).gt('scheduled_at',new Date().toISOString()).order('scheduled_at').limit(180);
+      const {data:rows,error}=await admin.from('social_posts').select('*').eq('user_id',user.id).in('platform',['tiktok','youtube']).eq('status','draft').not('media_path','is',null).gt('scheduled_at',new Date().toISOString()).order('scheduled_at').limit(180);
       if(error) throw new Error('Your TikTok media could not be loaded.');
       const selected=(rows as CalendarPost[]).filter(post=>!musicForPath(post.media_path));
-      if(!selected.length) return jobJson({ok:true,message:'All future TikTok posts already have backing music.',status:'completed'});
+      if(!selected.length) return jobJson({ok:true,message:'There are no eligible silent TikTok or YouTube drafts.',status:'completed'});
       config={operation:'music',books:[]};
       tasks=selected.map((post,ordinal)=>({ordinal,request:{music:true,posts:[post]}}));
     } else {
@@ -58,7 +60,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
         if(date<londonDate()) return jobJson({error:'Choose today or a future start date.'},400);
         const platforms=[...new Set<SocialPlatform>(Array.isArray(body.platforms)?body.platforms.filter((v:unknown)=>SOCIAL_PLATFORMS.includes(v as SocialPlatform)):[])];
         if(!platforms.length) return jobJson({error:'Choose at least one platform.'},400);
-        plannedTime(date,29,platforms[0]);
+        plannedTime(date,days-1,platforms[0]);
         const books=allBooks.filter(b=>!slugs.length||slugs.includes(b.slug));
         if(!books.length) return jobJson({error:'No matching published books were found.'},400);
         const [preferences,learning,recentRows]=await Promise.all([
@@ -72,9 +74,9 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
         const recent=recentRows.data??[];
         const assignments=createStrategyAssignments(date,platforms,books,settings,report,recent as CalendarPost[]);
         config={platforms,books,guidance:typeof body.guidance==='string'?body.guidance.slice(0,3000):'',strategy:{settings,report,recent:recent.map(p=>({platform:p.platform,caption:p.caption.slice(0,240),creativeBrief:p.creative_brief?.slice(0,1200)??''}))}};
-        for(let i=0;i<30;i+=5)tasks.push({ordinal:i/5,request:{assignments:assignments.slice(i,i+5)}});
+        for(let i=0;i<days;i+=5)tasks.push({ordinal:i/5,request:{assignments:assignments.slice(i,Math.min(i+5,days))}});
       } else {
-        const {data:rows,error}=await admin.from('social_posts').select('*').eq('user_id',user.id).eq('status','draft').is('media_path',null).not('planned_media_type','is',null).gte('scheduled_at',londonSchedule(date,'00:00')).lt('scheduled_at',londonSchedule(addDays(date,30),'00:00')).order('scheduled_at');
+        const {data:rows,error}=await admin.from('social_posts').select('*').eq('user_id',user.id).eq('status','draft').is('media_path',null).not('planned_media_type','is',null).gte('scheduled_at',londonSchedule(date,'00:00')).lt('scheduled_at',londonSchedule(addDays(date,days),'00:00')).order('scheduled_at');
         if(error) throw new Error('Your saved posts could not be loaded.');
         const selected=(rows as CalendarPost[]).filter(p=>!body.postId||p.id===body.postId);
         const groups=new Map<string,CalendarPost[]>();
@@ -95,7 +97,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
           });
           return {ordinal,request:{posts:group,...(keepOriginal?{asset_mode:'original_cover_overlay'}:{})}};
         });
-        if(!tasks.length) return jobJson({ok:true,message:'There is no missing AI media in these 30 days.',status:'completed'});
+        if(!tasks.length) return jobJson({ok:true,message:'There is no missing AI media in this window.',status:'completed'});
       }
     }
     const {error:insertError}=await admin.from('social_generation_runs').insert({id:runId,user_id:user.id,start_date:date,status:'generating',job_type:kind==='music'?'media':kind,config,total_tasks:tasks.length});

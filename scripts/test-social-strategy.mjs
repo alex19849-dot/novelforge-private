@@ -34,6 +34,17 @@ const one=buildLearningReport(posts.slice(0,5),snapshots.slice(0,5),DEFAULT_STRA
 const repeated=buildLearningReport(posts,[...snapshots,...snapshots,...snapshots],DEFAULT_STRATEGY,now);assert.deepEqual(repeated.platforms.map(p=>p.eligible_posts),report.platforms.map(p=>p.eligible_posts));
 const noClicks=buildLearningReport(posts,snapshots.map(s=>({...s,metrics:{views:s.metrics.views}})),DEFAULT_STRATEGY,now);assert.ok(noClicks.platforms.every(p=>p.attributes.every(a=>a.conversion===null)));
 const noMetadata=buildLearningReport(posts.map(p=>({...p,content_metadata:{}})),snapshots,DEFAULT_STRATEGY,now);assert.ok(noMetadata.platforms.every(p=>p.attributes.every(a=>a.attribute!=='family')));
+const videoPosts=posts.map(post=>({...post,media_type:'video'}));
+const retentionSnapshots=snapshots.map(snapshot=>({...snapshot,metrics:{views:500,completionRate:Number(snapshot.post_id.match(/\d+$/)[0])%2===0?80:20}}));
+const retentionReport=buildLearningReport(videoPosts,retentionSnapshots,DEFAULT_STRATEGY,now);
+for(const platform of retentionReport.platforms.filter(p=>p.eligible_posts)){
+ const questions=platform.attributes.find(a=>a.attribute==='family'&&a.value==='reader_question');
+ const promotions=platform.attributes.find(a=>a.attribute==='family'&&a.value==='book_promotion');
+ assert.ok(questions.discovery>promotions.discovery);
+}
+const stillImageReport=buildLearningReport(posts,retentionSnapshots,DEFAULT_STRATEGY,now);
+assert.ok(stillImageReport.platforms.every(p=>p.attributes.every(a=>a.discovery===0)));
+assert.deepEqual(normaliseMetrics([{type:'completionRate',value:45,unit:'count'},{type:'earlyRetentionRate',value:0,unit:'percentage'}]),{earlyRetentionRate:0});
 const a=plan.find(d=>d.variants[0].book),variant=a.variants[0];const copy={platform:'facebook',title:'Actual rivals',caption:'When rivals finally stop pretending they do not want each other.',hashtags:['#MMRomance','#BookTok','#RomanceBooks','#EnemiesToLovers','#Readers'],creativeBrief:'Large original headline about adult rivals with no cover.',hookType:'rivalry',topic:'rivals falling in love',factAnchors:['Two adult rivals']};
 const day={dayIndex:a.dayIndex,hook:'Rivals',creativeBrief:copy.creativeBrief,posts:[copy]};const assigned={...a,variants:[variant]};assert.equal(validateStrategyCopy([day],[assigned],books,DEFAULT_STRATEGY,[]).size,1);assert.throws(()=>validateStrategyCopy([{...day,posts:[{...copy,factAnchors:['Secret mafia wedding']}]}],[assigned],books,DEFAULT_STRATEGY,[]),/source fact/);
 assert.throws(()=>validateStrategyCopy([day],[assigned],books,{...DEFAULT_STRATEGY,blocked_topics:['rivals']},[]),/blocked/);

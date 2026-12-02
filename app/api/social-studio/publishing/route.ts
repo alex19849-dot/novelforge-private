@@ -23,6 +23,7 @@ export async function GET(request:Request) {
   }catch(error){return jobJson({error:error instanceof Error?error.message:'Publishing status could not be loaded.'},503);}
 }
 export async function POST(request:Request) {
+  if(process.env.VERCEL_ENV==='preview') return jobJson({error:'Live publishing is disabled in preview deployments.'},403);
   const account=await user(request);if(!account) return jobJson({error:'Sign in with the Social Studio owner account.'},401);
   try {
     const body=await request.json(),db=jobAdmin();
@@ -40,11 +41,7 @@ export async function POST(request:Request) {
       // Keep existing post approvals and media; YouTube copies are reviewed drafts.
       const {error:copyError}=await db.from('social_posts').upsert(copies,{onConflict:'user_id,campaign_id,platform',ignoreDuplicates:true});
       if(copyError)throw Error('YouTube drafts could not be saved. Existing publishing is unchanged.');
-      const {error:pauseError}=await db.from('social_publishing_settings').update({enabled:false}).eq('user_id',account.id);
-      if(pauseError)throw Error('Publishing could not be paused for the channel switch.');
-      const {error:manualError}=await db.from('social_posts').update({status:'draft'}).eq('user_id',account.id).eq('platform','instagram').eq('status','approved').gt('scheduled_at',new Date().toISOString());
-      if(manualError)throw Error('Instagram could not be moved to manual drafts. Publishing is paused.');
-      return jobJson({ok:true,prepared:copies.length,runId:await enablePublisher(account.id,['facebook','tiktok','youtube'])});
+      return jobJson({ok:true,prepared:copies.length});
     }
     if(body.action==='enable') return jobJson({ok:true,runId:await enablePublisher(account.id)});
     if(body.action==='pause') {

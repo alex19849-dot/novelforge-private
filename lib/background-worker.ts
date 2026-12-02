@@ -8,6 +8,7 @@ export async function processBackground(message:BackgroundMessage) {
   if(!message||!/^queue:[a-f0-9-]{36}$/i.test(message.id)||!Number.isInteger(message.sequence))throw Error('Invalid background queue message.');
   const db=jobAdmin(),row=await backgroundRun(message.id);
   if(!row||['completed','failed'].includes(row.status))return;
+  if(process.env.VERCEL_ENV==='preview'&&row.kind==='publisher')throw Error('Live publishing is disabled in preview deployments.');
   if(row.sequence!==message.sequence){if(row.status==='queued')await dispatchBackground(row);return;}
   if(row.status==='running') {
     if(Date.now()-Date.parse(row.locked_at!)<10*60_000)throw Error('This background stage is already running.');

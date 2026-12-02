@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { jobUser } from "../../../../lib/social-job-server";
+import { publishingOwner } from "../../../../lib/social-publishing-server";
 
 type PublishRequest = {
   platform?: "facebook" | "instagram" | "tiktok";
@@ -17,6 +19,11 @@ function cleanText(value: unknown): string {
 }
 
 export async function POST(request: Request) {
+  if (process.env.VERCEL_ENV === 'preview') return Response.json({error:'Live publishing is disabled in preview deployments.'},{status:403});
+  const account = await jobUser(request);
+  if (!account || !publishingOwner(account.id)) {
+    return NextResponse.json({ error: "Sign in with the Social Studio owner account." }, { status: 401 });
+  }
   const webhookUrl = process.env.MAKE_SOCIAL_WEBHOOK_URL?.trim();
 
   if (!webhookUrl) {

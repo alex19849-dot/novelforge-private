@@ -17,9 +17,9 @@ const dir=await mkdtemp(join(tmpdir(),'social-music-test-'));
 const original=await sharp({create:{width:1080,height:1920,channels:3,background:'#cb2361'}}).composite([{input:await sharp({create:{width:100,height:1920,channels:3,background:'#ffff00'}}).png().toBuffer(),left:0,top:0}]).jpeg().toBuffer();
 const silent=await renderSocialMedia(original,true,true,'contain');
 const tables={social_generation_runs:[],social_generation_tasks:[],social_posts:[]},files=new Map();
-function post(overrides={}){const id=randomUUID();const row={id,campaign_id:randomUUID(),user_id:uid,book_slug:'fixture',book_title:'Fixture',post_type:'premise_hook',platform:'tiktok',status:'approved',version:3,caption:'Keep this approved caption',hashtags:['#BookTok'],scheduled_at:'2099-11-06T20:00:00.000Z',planned_media_type:'image',media_type:'image',media_path:`${uid}/calendar/${id}.jpg`,...overrides};tables.social_posts.push(row);files.set(row.media_path,original);return row;}
+function post(overrides={}){const id=randomUUID();const row={id,campaign_id:randomUUID(),user_id:uid,book_slug:'fixture',book_title:'Fixture',post_type:'premise_hook',platform:'tiktok',status:'draft',version:3,caption:'Keep this caption',hashtags:['#BookTok'],scheduled_at:'2099-11-06T20:00:00.000Z',planned_media_type:'image',media_type:'image',media_path:`${uid}/calendar/${id}.jpg`,...overrides};tables.social_posts.push(row);files.set(row.media_path,original);return row;}
 const image=post(),edited=post(),video=post({media_type:'video',planned_media_type:'video'});files.set(video.media_path,silent);
-const foreign=post({user_id:other,media_path:`${other}/calendar/foreign.jpg`}),published=post({status:'published'}),past=post({scheduled_at:'2020-01-01T12:00:00.000Z'});
+const approved=post({status:'approved'}),foreign=post({user_id:other,media_path:`${other}/calendar/foreign.jpg`}),published=post({status:'published'}),past=post({scheduled_at:'2020-01-01T12:00:00.000Z'});
 const snapshots=new Map(tables.social_posts.map(p=>[p.id,structuredClone(p)]));
 let aiCalls=0;
 function reply(res,data,status=200,headers={}){res.writeHead(status,{'Content-Type':'application/json',...headers});res.end(data===null?'':JSON.stringify(data));}
@@ -65,17 +65,17 @@ try{
  for(let i=0;i<140;i++){if(tables.social_generation_runs[0]?.status!=='generating')break;await wait(500);}
  assert.equal(tables.social_generation_runs[0].status,'completed',JSON.stringify(tables.social_generation_tasks));
  assert.equal(tables.social_generation_tasks.length,3);assert.equal(tables.social_generation_runs[0].completed_tasks,3);
- for(const row of [image,video]){assert.ok(musicForPath(row.media_path));assert.equal(row.media_type,'video');assert.equal(row.status,'approved');assert.equal(row.caption,snapshots.get(row.id).caption);assert.equal(row.scheduled_at,snapshots.get(row.id).scheduled_at);assert.ok(files.has(snapshots.get(row.id).media_path));await inspect(files.get(row.media_path),row.id+'.mp4');}
+ for(const row of [image,video]){assert.ok(musicForPath(row.media_path));assert.equal(row.media_type,'video');assert.equal(row.status,'draft');assert.equal(row.caption,snapshots.get(row.id).caption);assert.equal(row.scheduled_at,snapshots.get(row.id).scheduled_at);assert.ok(files.has(snapshots.get(row.id).media_path));await inspect(files.get(row.media_path),row.id+'.mp4');}
  assert.equal(edited.media_path,snapshots.get(edited.id).media_path);assert.equal(edited.caption,'Edited after enqueue');assert.equal(tables.social_generation_tasks[1].status,'skipped');
- for(const row of [foreign,published,past])assert.deepEqual(row,snapshots.get(row.id));
+ for(const row of [approved,foreign,published,past])assert.deepEqual(row,snapshots.get(row.id));
  assert.equal(aiCalls,0);
  const size=files.size;await request('/api/social-studio/music',{runId,start:'2099-11-01'});assert.equal(files.size,size);
  const status=await(await request('/api/social-studio/jobs')).json();assert.equal(status.job.operation,'music');assert.ok(!('config' in status.job));
- console.log('PASS: actual H.264/AAC exports, approvals/captions/times kept, originals retained, concurrent edit skipped, wrong owner/past/published excluded, repeat start idempotent.');
+ console.log('PASS: actual H.264/AAC exports, approved posts excluded, draft captions/times kept, originals retained, concurrent edit skipped, wrong owner/past/published excluded, repeat start idempotent.');
  const output=files.get(video.media_path);
  async function awaitAudio(){return await socialTrackAudio(musicForPath(video.media_path));}
  const audio=await awaitAudio();await assert.rejects(()=>soundtrackSocialVideo(output,audio),/already has audio/);
- const first=await inspect(files.get(image.media_path),'framing.mp4');const pixel=await sharp(await sharp(first).extract({left:0,top:500,width:40,height:100}).toBuffer()).stats();assert.ok(pixel.channels[0].mean>180&&pixel.channels[1].mean>180,'Left edge of approved art remains visible');
+ const first=await inspect(files.get(image.media_path),'framing.mp4');const pixel=await sharp(await sharp(first).extract({left:0,top:500,width:40,height:100}).toBuffer()).stats();assert.ok(pixel.channels[0].mean>180&&pixel.channels[1].mean>180,'Left edge of original art remains visible');
  assert.equal((await request('/story-chat')).status,200);
  console.log('PASS: existing audio is protected, poster framing retained, Story Chat still serves.');
 }catch(error){console.error(error);console.error(logs.slice(-14000));process.exitCode=1;}
