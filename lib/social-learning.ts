@@ -50,6 +50,7 @@ export function buildLearningReport(posts:PerformancePost[],snapshots:MetricSnap
  const platforms:PlatformLearning[]=[];
  for(const platform of ['facebook','instagram','tiktok','youtube'] as SocialPlatform[]){
   const measured=new Map<string,Measured>();
+  const watchSecondsPosts=new Set<string>();
   const current=observations.filter(p=>p.post.platform===platform).sort((a,b)=>Date.parse(a.snapshot.provider_updated_at)-Date.parse(b.snapshot.provider_updated_at));
   for(const item of current){
    const peers=current.filter(p=>p.post.id!==item.post.id&&p.bucket===item.bucket&&p.post.media_type===item.post.media_type);
@@ -60,10 +61,24 @@ export function buildLearningReport(posts:PerformancePost[],snapshots:MetricSnap
    for(const [metric,weight] of [['comments',3],['shares',3],['saves',2],['reactions',1]] as const){const score=relativeMetric(item,peers,metric,2);if(score!=null)engagements.push({value:score,weight});}
    if(engagements.length)pieces.push({value:engagements.reduce((s,e)=>s+e.value*e.weight,0)/engagements.reduce((s,e)=>s+e.weight,0),weight:.35});
    if(item.post.media_type==='video'){
+    let hasRetentionScore=false;
     for(const metric of RETENTION_RATES){
      if(!isPercentage(item.snapshot.metrics[metric]))continue;
      const score=relativeMetric(item,peers.filter(peer=>isPercentage(peer.snapshot.metrics[metric])),metric,5);
-     if(score!=null){pieces.push({value:score,weight:.45});break;}
+     if(score!=null){
+      pieces.push({value:score,weight:.45});
+      hasRetentionScore=true;
+      break;
+     }
+    }
+    // Buffer documents this metric as seconds for TikTok and can report zero
+    // when the network omitted a value. Average watch time is not completion.
+    if(!hasRetentionScore&&platform==='tiktok'&&item.snapshot.metrics.averageTimeWatched>0){
+     const seconds=relativeMetric(item,peers.filter(peer=>peer.snapshot.metrics.averageTimeWatched>0),'averageTimeWatched',1);
+     if(seconds!=null){
+      pieces.push({value:seconds,weight:.3});
+      watchSecondsPosts.add(item.post.id);
+     }
     }
    }
    const discovery=pieces.length?pieces.reduce((s,p)=>s+p.value*p.weight,0)/pieces.reduce((s,p)=>s+p.weight,0):null;
@@ -95,7 +110,7 @@ export function buildLearningReport(posts:PerformancePost[],snapshots:MetricSnap
   });
   const winners=attributes.filter(a=>a.attribute==='family'&&a.ready&&a.discovery!=null).sort((a,b)=>b.discovery!-a.discovery!);
   const summary=winners.length?`Evidence is influencing future ${platform} batches. Patterns are associations, not proof of cause.`:`Collecting evidence: ${measured.size} comparable posts. No performance-led changes yet.`;
-  const result:PlatformLearning={platform,eligible_posts:measured.size,attributes,weights:{...BASE_WEIGHTS},summary};
+  const result:PlatformLearning={platform,eligible_posts:measured.size,watch_seconds_posts:watchSecondsPosts.size,attributes,weights:{...BASE_WEIGHTS},summary};
   result.weights=familyWeights(settings,result);platforms.push(result);
  }
  return {version:1,updated_at:now.toISOString(),source_updated_at:newest?new Date(newest).toISOString():null,snapshot_posts:available.size,platforms};

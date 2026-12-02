@@ -45,6 +45,18 @@ for(const platform of retentionReport.platforms.filter(p=>p.eligible_posts)){
 const stillImageReport=buildLearningReport(posts,retentionSnapshots,DEFAULT_STRATEGY,now);
 assert.ok(stillImageReport.platforms.every(p=>p.attributes.every(a=>a.discovery===0)));
 assert.deepEqual(normaliseMetrics([{type:'completionRate',value:45,unit:'count'},{type:'earlyRetentionRate',value:0,unit:'percentage'}]),{earlyRetentionRate:0});
+const watchSnapshots=snapshots.map(snapshot=>{
+ const aboveBaseline=Number(snapshot.post_id.match(/\d+$/)[0])%2===0;
+ return {...snapshot,metrics:{views:500,averageTimeWatched:aboveBaseline?3.6:1.4}};
+});
+const watchReport=buildLearningReport(videoPosts,watchSnapshots,DEFAULT_STRATEGY,now);
+const tiktokWatch=watchReport.platforms.find(platform=>platform.platform==='tiktok');
+assert.equal(tiktokWatch.watch_seconds_posts,16);
+assert.ok(tiktokWatch.attributes.find(a=>a.value==='reader_question').discovery>
+ tiktokWatch.attributes.find(a=>a.value==='book_promotion').discovery);
+assert.ok(watchReport.platforms.filter(platform=>platform.platform!=='tiktok').every(platform=>platform.watch_seconds_posts===0));
+const ambiguousWatch=watchSnapshots.map((snapshot,index)=>({...snapshot,metrics:{views:500,averageTimeWatched:index%16<5?1.2:0}}));
+assert.ok(buildLearningReport(videoPosts,ambiguousWatch,DEFAULT_STRATEGY,now).platforms.every(platform=>platform.watch_seconds_posts===0));
 const a=plan.find(d=>d.variants[0].book),variant=a.variants[0];const copy={platform:'facebook',title:'Actual rivals',caption:'When rivals finally stop pretending they do not want each other.',hashtags:['#MMRomance','#BookTok','#RomanceBooks','#EnemiesToLovers','#Readers'],creativeBrief:'Large original headline about adult rivals with no cover.',hookType:'rivalry',topic:'rivals falling in love',factAnchors:['Two adult rivals']};
 const day={dayIndex:a.dayIndex,hook:'Rivals',creativeBrief:copy.creativeBrief,posts:[copy]};const assigned={...a,variants:[variant]};assert.equal(validateStrategyCopy([day],[assigned],books,DEFAULT_STRATEGY,[]).size,1);assert.throws(()=>validateStrategyCopy([{...day,posts:[{...copy,factAnchors:['Secret mafia wedding']}]}],[assigned],books,DEFAULT_STRATEGY,[]),/source fact/);
 assert.throws(()=>validateStrategyCopy([day],[assigned],books,{...DEFAULT_STRATEGY,blocked_topics:['rivals']},[]),/blocked/);
