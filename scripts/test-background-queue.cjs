@@ -39,6 +39,14 @@ const msg=()=>({id:row.id,sequence:0});
  reset();row.next_at=new Date(Date.now()+86400000).toISOString();await processBackground(msg());assert.equal(calls,0);assert.equal(row.sequence,1);assert.equal(sent.length,1);
  let sends=[];
  const queue=load('lib/background-queue.ts',{'server-only':{},'@vercel/queue':{QueueClient:class{async send(...args){sends.push(args);}}},'./social-job-db':{jobAdmin:()=>db}});
+ process.env.VERCEL_ENV='preview';
+ try {
+  await queue.recoverBackgroundDispatches();
+  assert.equal(sends.length,0,'Preview must not redispatch the shared outbox');
+ } finally {
+  if(previousEnvironment===undefined)delete process.env.VERCEL_ENV;
+  else process.env.VERCEL_ENV=previousEnvironment;
+ }
  await queue.dispatchBackground({id:'queue:test',sequence:3,next_at:new Date(Date.now()+30*86400000).toISOString()});
  assert.equal(sends[0][2].delaySeconds,6*86400);assert.equal(sends[0][2].retentionSeconds,7*86400);assert.equal(sends[0][2].idempotencyKey,'queue:test:3');
  assert.deepEqual(Object.keys(sends[0][1]).sort(),['id','sequence'],'No manuscript or image payload in queue');
