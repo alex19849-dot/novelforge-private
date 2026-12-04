@@ -51,7 +51,7 @@ type ChapterSummary = {
 };
 
 function cleanOutput(text: string) {
-  return text.replace(/[—–]/g, ",").trim();
+  return text.trim();
 }
 
 function cleanJsonOutput(text: string) {

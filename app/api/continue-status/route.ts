@@ -5,7 +5,7 @@ const openai = new OpenAI({
 });
 
 function cleanOutput(text: string) {
-  return text.replace(/[—–]/g, ",").trim();
+  return text.trim();
 }
 
 export async function POST(req: Request) {

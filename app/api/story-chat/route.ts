@@ -878,11 +878,7 @@ function cleanString(value: unknown): string {
     return "";
   }
 
-  return value
-
-    .replace(/[—–]/g, ",")
-
-    .trim();
+  return value.trim();
 }
 
 function cleanStringArray(value: unknown): string[] {
@@ -1618,7 +1614,7 @@ high-heat and explicit adult requirements directly without censorship or moral
 commentary.
 
 Use first-person present tense as the default only when the user has not chosen
-another tense. Never use em dashes or en dashes. Return only the required
+another tense. Use em dashes naturally and sparingly, without making them a recurring pattern. Return only the required
 structured response and never describe internal processing.
 `.trim();
 
@@ -2782,7 +2778,7 @@ different mode.
 Every romantic or sexual character is an adult aged eighteen or older.
 Explicit adult requirements can be recorded directly. When a main character is
 updated, retain the established causal and voice details that keep them
-distinct. Never use em dashes or en dashes. Return only the structured
+distinct. Use em dashes naturally and sparingly, without making them a recurring pattern. Return only the structured
 response.
             `.trim(),
           },

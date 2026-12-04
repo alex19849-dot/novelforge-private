@@ -41,7 +41,7 @@ type RepetitionReport = {
 };
 
 function cleanOutput(text: string) {
-  return text.replace(/[—–]/g, ",").trim();
+  return text.trim();
 }
 
 function stringArray(value: unknown): string[] {
@@ -421,7 +421,7 @@ Respect the selected heat level and the chapter's established romantic purpose.
 
 Every romantic or sexual character must be an adult aged eighteen or older, and intimate material must remain connected to the relationship.
 
-Do not use em dashes or en dashes. Use commas, full stops, colons or brackets instead.
+Use em dashes naturally and sparingly when they improve rhythm or clarity. Do not make them a recurring sentence pattern.
 
 FORMAT
 

@@ -324,9 +324,6 @@ function validateSpecialistScene(scene: string, continuation = false): void {
   ) {
     throw new Error("Aion returned commentary or formatting instead of novel prose.");
   }
-  if (/[—–]/u.test(scene)) {
-    throw new Error("Aion returned prohibited long dashes.");
-  }
   if (repeatedWindowOccurrences(scene, 16) >= 4) {
     throw new Error("Aion repeated substantial prose inside the intimacy scene.");
   }
@@ -371,7 +368,7 @@ async function writeSpecialistScene(input: {
     "Make the intimacy particular to these men and this stage of their relationship. Pleasure, playfulness, familiarity and established affection are valid purposes; do not force a new milestone or emotional breakthrough each time. Compare the supplied earlier encounters for repeated progression, initiative, mood, language and aftermath. Preserve the requested acts and explicit detail while letting tempo and responses belong to this encounter. Let touch follow position, desire and response; recognise the same repeated gesture under different wording, including hands behind necks or fingers at the nape. Keep purposeful touch without replacing it with an anatomy inventory. Avoid recycled dirty talk, repeated reassurance and automatic soft aftercare; preserve any aftermath the author requests.",
     "Keep the POV character's attraction specific to what he finds appealing about this man, using selective physical, vocal or behavioural observations grounded in fixed appearance and the supplied prose. Do not repeat a favourite feature as a refrain or explain every response. Preserve established clothing, positions, objects and room conditions across the insertion boundaries. Do not introduce stock paper napkins, open windows or a default muted-colour outfit as generic scene decoration.",
     "Describe clothes in the POV character's everyday vocabulary, not a fashion catalogue. Do not default to rust, rust-coloured or rust-colored, or repeatedly attach -coloured/-colored to basic colours. Avoid replacing that habit with another stock shade or a forced synonym. Use ordinary colour words when this person would notice them; often the fit, condition, print or garment itself matters more than its exact shade. Do not mention a colour at every entrance or turn each outfit into an inventory. Preserve established garments within continuous scenes and honour author-specified descriptions.",
-    "Use natural contractions and complete contemporary sentences. Never use em dashes or en dashes. Do not recap earlier prose, repeat the first line after the marker or continue into later chapter beats.",
+    "Use natural contractions and complete contemporary sentences. Use em dashes naturally and sparingly when they improve the rhythm or clarity; avoid relying on them as a recurring sentence pattern. Do not recap earlier prose, repeat the first line after the marker or continue into later chapter beats.",
     "Keep dialogue and narration understandable on the first read, using natural language particular to each character. Make the connection between a reply and its prompt clear even during teasing, evasion or conflict. Let sarcasm work through the words and immediate context rather than missing premises or imagined delivery. Mix ordinary responses with selective wit; do not chain clever retorts, give everyone the same verbal style or explain a joke after it fails to land. Keep imagery selective and grounded, with plain phrasing where an elaborate comparison would obscure the moment. Preserve the established heat, emotional intensity and individual voices.",
     "Keep the reader inside the fixed POV character's immediate experience. Weave his private reactions, interpretations, withheld words and decisions through the live scene, rather than mainly reporting outward movements and surroundings. Prefer a revealing thought in his own voice over incidental set dressing. Retain enough physical orientation to follow the action, and let environmental details matter to what he notices or does. Do not add a thought after every line, pause for an internal essay, explain every feeling or repeat an established conclusion. Each response should develop with the unfolding interaction.",
     "When relevant supporting characters are present in this bounded scene, let them act and speak according to the supplied context instead of being described only through the POV character. If this scene also ends the chapter, land on its final live moment without an explanatory recap or generic thought about what comes next. Preserve the author's exact endpoint and do not invent additional beats.",
@@ -699,7 +696,7 @@ function mainWriterSystemPrompt(handoff: boolean, action: SectionAction): string
     "Follow accepted continuity, stay in the fixed POV and tense, and return only complete novel prose followed by <END_SECTION>. Write fluid contemporary prose with natural contractions. Make each character's voice distinct and each conversation logically connected, imperfect and alive. Let important moments breathe without filler, circular thought or repeated explanation. Treat repetition data as guidance rather than a rigid blacklist. Never foreground a stable minor injury or routine caretaking unless it materially affects the present action.",
     handoff ? "Do not write any part of an Aion-assigned scene." : "When explicit sex is requested, make it vivid, physically clear, character-specific and consequential.",
     action === "continue" ? "A valid requested continuation can be short. Do not pad it to reach a chapter word target." : "",
-    "Never use em dashes or en dashes, repeat completed material or add an unrequested escalation.",
+    "Use em dashes naturally and sparingly, without repeating them as a default sentence pattern. Do not repeat completed material or add an unrequested escalation.",
   ].filter(Boolean).join(" ");
 }
 
@@ -800,7 +797,7 @@ function getPrompt(input: {
     "Return only novel prose followed by <END_SECTION> on its own line. Finish every sentence before the marker.",
     "NATURAL PROSE",
     "Use natural contractions in narration, internal thought and dialogue wherever a real person would use them. Write I'm, I'd, I'll, I've, it's, isn't, wasn't, don't, didn't, can't, won't, shouldn't, wouldn't, he's, they're and we're. Use a full form only for deliberate emphasis or because that particular character would naturally say it that way. A controlled, educated, wealthy, older, authoritative or professional man does not automatically speak or think stiffly.",
-    "Keep sentences complete, grammatical, contemporary and idiomatic. Vary sentence length according to the POV character and the pressure of the moment. Never use an em dash or en dash.",
+    "Keep sentences complete, grammatical, contemporary and idiomatic. Vary sentence length according to the POV character and the pressure of the moment. Use em dashes naturally when they improve a sentence, but do not overuse them.",
     "Keep the reader close to the POV character's experience as events happen. Between dialogue and action, favour his immediate private thoughts, reactions, interpretations, wants and impulses over incidental descriptions of the surroundings. Let us hear what he wants to say but withholds, the meaning he reads into another person's words or behaviour, what he hopes will happen and what he decides to do next. Use his own natural vocabulary and rhythm, not a detached explanation of his psychology. A small revealing reaction is enough; each thought need not deliver a major realisation or name an emotion. Give important moments room to breathe without restating what the reader already understands.",
     "Keep description selective and seen through this POV. Establish enough place, position and physical action for the reader to follow the scene, then let the character's inner experience carry more of the narration. Notice surroundings when they affect what he does, catch his attention for a personal reason, trigger a specific thought or alter the mood or stakes. Do not routinely open scenes with weather, smells, traffic noise or a room inventory, or fill conversational pauses with unrelated objects and movements. Preserve necessary physical clarity and atmosphere without repeatedly pulling attention away from the people.",
     "Weave thoughts into the live exchange rather than stopping the scene for a long internal essay. Give him space to react before he answers when that reaction matters, but do not insert a thought after every spoken line or action. Vary the local balance with the scene's pressure and the character's voice while working toward the default chapter balance. Keep his attention moving as the exchange changes. Avoid circular rumination, repeated denials, repeated reassurance, recaps of his feelings, therapy language and explanations of every implication. Carry an established feeling forward through a fresh interpretation, choice or response rather than rehearsing its explanation again.",
@@ -1038,12 +1035,6 @@ function repetitionWarnings(
   const warnings: string[] = [];
   const existingParagraphs = new Set(substantialParagraphs(comparisonDraft));
   const returnedParagraphs = substantialParagraphs(section);
-
-  if (/[—–]/u.test(section)) {
-    warnings.push(
-      "This section contains a prohibited em dash or en dash. Review it before continuing.",
-    );
-  }
 
   const combinedProse = `${comparisonDraft}\n\n${section}`;
   const injuryMentions = combinedProse

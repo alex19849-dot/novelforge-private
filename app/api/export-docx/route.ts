@@ -33,7 +33,7 @@ const AUTHOR_WEBSITE = "https://www.marlowquinn.com";
 
 function cleanText(value: unknown, fallback = ""): string {
   return typeof value === "string" && value.trim()
-    ? value.replace(/[—–]/g, ",").trim()
+    ? value.trim()
     : fallback;
 }
 

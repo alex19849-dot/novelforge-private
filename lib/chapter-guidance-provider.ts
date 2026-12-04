@@ -5,7 +5,7 @@ import type { StoryWorkspace } from '../app/story-chat/types';
 import { createAionChapterPlan, assertChapterPlanSchema } from './aion-chapter-planner';
 
 export const CHAPTER_GUIDANCE_PROMPT = `You draft detailed chapter guidance for an author's review, not novel prose and not an approved chapter contract. Return JSON with guidance and question strings. If a crucial author decision is missing, leave guidance empty and ask one focused question. Otherwise leave question empty.
-Use this readable plain-text format, with normal line breaks, no code fences, tables or long dashes:
+Use this readable plain-text format, with normal line breaks and no code fences or tables. Use em dashes naturally and sparingly:
 WRITE CHAPTER [number] (use REWRITE CHAPTER only when the author explicitly requests replacing a saved chapter)
 For a prologue or epilogue, use WRITE PROLOGUE / WRITE EPILOGUE (or REWRITE) instead. A prologue precedes Chapter 1 and must not assume later events have already happened. An epilogue follows the main story. Keep the same POV, TIME, continuity and ending fields.
 POV: [established character and tense]

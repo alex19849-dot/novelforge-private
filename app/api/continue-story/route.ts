@@ -526,7 +526,7 @@ Maintain realistic pacing throughout.
 
 Use British punctuation rules.
 
-Never use em dashes or en dashes.
+Use em dashes naturally and sparingly when they improve rhythm or clarity. Do not make them a recurring sentence pattern.
 
 End the chapter with a completed scene and a meaningful emotional, relational or plot development that naturally leads into the following chapter.
 `.trim();

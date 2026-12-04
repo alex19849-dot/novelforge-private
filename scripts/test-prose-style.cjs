@@ -38,6 +38,7 @@ function load(file, extra = '') {
   new Function('require', 'module', 'exports', result.outputText)(id => {
     if (id === 'openai') return AI;
     if (id === 'next/server') return { NextResponse };
+    if (id === 'server-only') return {};
     if (id.startsWith('.')) {
       const base = path.resolve(path.dirname(file), id);
       const resolved = [base + '.ts', base + '.tsx'].find(p => fs.existsSync(p));
@@ -54,9 +55,7 @@ const input = { action: 'start', storyBible: {}, storyState: {}, recentChapters:
 function checkStyle(prompt) {
   assert(prompt.includes(style.PROSE_BALANCE_INSTRUCTION));
   assert(prompt.includes(style.TEXT_MESSAGE_INSTRUCTION));
-  assert(prompt.includes('50% dialogue'));
-  assert(prompt.includes('30% character history, internal thoughts and feelings'));
-  assert(prompt.includes('20% world building'));
+  assert(prompt.includes('without numerical percentages'));
 }
 
 (async () => {
@@ -64,23 +63,22 @@ function checkStyle(prompt) {
     for (const handoff of [false, true]) checkStyle(writer.mainWriterSystemPrompt(handoff, action));
     const prompt = writer.getPrompt({ ...input, action });
     checkStyle(prompt);
-    assert(!prompt.includes('use no fixed thought-to-description ratio'));
     assert(prompt.includes('Sam leaves.'));
   }
   const messages = 'JESSE: Are you coming home?\n\nKAINON: Yes, give me ten minutes.\n\nJESSE: Bring something to eat.\n\nKAINON: I already have it.\n\nJESSE: Good.';
   writer.validateSection(messages, 0);
   assert(!writer.repetitionWarnings('', messages, '').some(w => /colons/i.test(w)));
-  assert(writer.repetitionWarnings('', 'A prohibited — dash.', '').some(w => /dash/i.test(w)), 'Other warnings remain active');
+  assert(!writer.repetitionWarnings('', 'A pause—then an answer.', '').some(w => /dash/i.test(w)), 'A natural em dash is permitted');
 
-  output = 'I close the gate.\n<END_SECTION>';
+  output = 'I pause—then close the gate.\n<END_SECTION>';
   await writer.writeSpecialistScene({ scene: { marker: 'unused', instruction: 'Close the gate.', wordTarget: 20 }, assembledDraft: 'I reach for it.', storyBible: {}, storyState: {}, chapterBrief: brief, povCharacter: 'Sam', diagnostics: [], continuation: true });
   checkStyle(calls.at(-1).messages[1].content);
 
   const rewrite = load('app/api/story-chat/rewrite/route.ts');
   for (const instruction of ['Rewrite this.', 'AION: Rewrite this.']) {
     output = messages;
-    const response = await rewrite.POST({ json: async () => ({ chapterContent: 'Before.\n\nOld passage.\n\nAfter.', passage: 'Old passage.', instruction }) });
-    assert.equal(response.status, 200);
+    const response = await rewrite.POST(new Request('https://example.invalid/rewrite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chapterContent: 'Before.\n\nOld passage.\n\nAfter.', passage: 'Old passage.', instruction }) }));
+    assert.equal(response.status, 200, await response.text());
     checkStyle(calls.at(-1).input?.[1]?.content ?? calls.at(-1).messages?.[1]?.content);
   }
   const aion = load('app/api/story-chat/aion/route.ts');
@@ -88,7 +86,7 @@ function checkStyle(prompt) {
   assert.equal(response.status, 200);
   checkStyle(calls.at(-1).messages[1].content);
 
-  const chapterContent = 'I pick up my phone.\n\nJESSE:   Are you coming home?\n\nKAINON: Yes, give me ten minutes.\n\n“See you soon,” I tell him.';
+  const chapterContent = 'I pick up my phone.\n\nJESSE:   Are you coming home?\n\nKAINON: Yes, give me ten minutes.\n\n“See you soon,” I tell him.\n\nI pause—then send another message.';
   const Panel = load('app/story-chat/components/ChapterPanel.tsx').default;
   const html = renderToStaticMarkup(React.createElement(Panel, {
     storyId: 'test', storyTitle: 'Test', chapters: [{ id: 'one', number: 1, kind: 'chapter', title: 'Chapter 1', povCharacter: 'Sam', content: chapterContent }], readerOpen: true,
@@ -109,6 +107,7 @@ function checkStyle(prompt) {
   assert.equal(doc.status, 200);
   const zip = unzipSync(new Uint8Array(await doc.arrayBuffer()));
   const xml = strFromU8(zip['word/document.xml']);
+  assert(xml.includes('I pause—then send another message.'), 'Word export retains the manuscript em dash');
   const word = new JSDOM(xml, { contentType: 'text/xml' });
   const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   const runs = [...word.window.document.getElementsByTagNameNS(ns, 'r')];
@@ -121,5 +120,5 @@ function checkStyle(prompt) {
   assert(spoken);
   assert.equal(spoken.getElementsByTagNameNS(ns, 'i').length, 0);
   word.window.close();
-  console.log('PASS: chapter/continuation/rewrite/specialist prompts, flexible 20/30/50 balance, colon warning removed with other checks retained, reader bold/italic messages and exact source offsets, Word message formatting and ordinary dialogue preserved. No model calls.');
+  console.log('PASS: chapter/continuation/rewrite/specialist prompts, natural em dashes in specialist prose and DOCX export, flexible prose balance, reader message formatting and exact source offsets. No model calls.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

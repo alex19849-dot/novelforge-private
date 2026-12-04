@@ -41,7 +41,7 @@ type RepetitionReport = {
 };
 
 function cleanOutput(text: string) {
-  return text.replace(/[—–]/g, ",").trim();
+  return text.trim();
 }
 
 function cleanJsonOutput(text: string) {
@@ -433,7 +433,7 @@ However, intimacy must arise naturally from the characters, relationship and sto
 
 Every romantic or sexual character must be an adult aged eighteen or older, and intimacy must affect the relationship afterwards.
 
-Do not use em dashes or en dashes. Use commas, full stops, colons or brackets instead.
+Use em dashes naturally and sparingly when they improve rhythm or clarity. Do not make them a recurring sentence pattern.
 
 CHAPTER 1 PURPOSE
 
