@@ -8,6 +8,10 @@ type Props = {
   flow: Flow;
   busy: boolean;
   hasChapters: boolean;
+  blocked: boolean;
+  hasApprovedGuidance: boolean;
+  directionsFailed: boolean;
+  onRetryDirections: () => void;
   onSelectIdea: (id: string) => void;
   onMoreIdeas: () => void;
   onRejectIdea: (id: string) => void;
@@ -17,7 +21,7 @@ type Props = {
   onMakeSeries: () => void;
 };
 
-export default function GuidedFlow({ flow, busy, hasChapters, onSelectIdea, onMoreIdeas, onRejectIdea, onWriteFirst, onNext, seriesTitle, onMakeSeries }: Props) {
+export default function GuidedFlow({ flow, busy, hasChapters, blocked, hasApprovedGuidance, directionsFailed, onRetryDirections, onSelectIdea, onMoreIdeas, onRejectIdea, onWriteFirst, onNext, seriesTitle, onMakeSeries }: Props) {
   const [chosen, setChosen] = useState<string | null>(null);
   const [guiding, setGuiding] = useState(false);
   const [guidance, setGuidance] = useState("");
@@ -40,13 +44,15 @@ export default function GuidedFlow({ flow, busy, hasChapters, onSelectIdea, onMo
           <a href={asset.imageUrl} target="_blank" rel="noreferrer" title={`Open ${asset.label} image for download`}><img src={asset.imageUrl} alt={asset.label} className="h-44 w-full object-cover" /></a>
           <div className="space-y-2 p-3"><h3 className="font-semibold">{asset.label}</h3><p className="text-sm leading-6 text-neutral-300">{asset.description}</p><a className="text-sm text-pink-300 underline" href={asset.imageUrl} download target="_blank" rel="noreferrer">Open or download image</a></div>
         </article>)}</div>
-        <button className={button} disabled={busy} onClick={onWriteFirst}>Write chapter one</button>
+        <button className={button} disabled={busy || blocked} onClick={onWriteFirst}>Write chapter one</button>
       </>}
-      {hasChapters && <><div><h2 className="text-lg font-semibold">Where should it go next?</h2><p className="text-sm text-neutral-400">Choose a direction, add guidance if you like, or tell it your own idea.</p></div>
+      {blocked && <p className="text-sm text-neutral-300">Finish your current draft or resolve the open chapter guidance before starting another chapter.</p>}
+      {hasChapters && !blocked && <><div><h2 className="text-lg font-semibold">Where should it go next?</h2><p className="text-sm text-neutral-400">Choose a direction, add guidance if you like, or tell it your own idea.</p></div>
+        {hasApprovedGuidance && <button className={button} disabled={busy} onClick={() => onNext("")}>Follow my existing guidance</button>}
         {flow.directions?.length ? <div className="grid gap-3 sm:grid-cols-3">{flow.directions.map(item => <article key={item.id} className={`rounded-xl border p-4 ${chosen === item.id ? "border-pink-500 bg-pink-500/15" : "border-white/10 bg-neutral-950"}`}>
           <h3 className="font-semibold">{item.title}</h3><p className="mt-2 text-sm leading-6 text-neutral-300">{item.direction}</p>
           <div className="mt-3 flex flex-wrap gap-2"><button className={button} disabled={busy} onClick={() => onNext(item.direction)}>Write this</button><button className="text-sm text-pink-300 underline" disabled={busy} onClick={() => { setChosen(item.id); setCustom(""); setGuiding(true); }}>Add guidance</button></div>
-        </article>)}</div> : <p className="text-sm text-neutral-400">Finding three directions from your edited chapter...</p>}
+        </article>)}</div> : directionsFailed ? <div className="flex flex-wrap items-center gap-3"><p className="text-sm text-neutral-400">The three directions couldn't load.</p><button className={button} disabled={busy} onClick={onRetryDirections}>Try again</button></div> : <p className="text-sm text-neutral-400">Finding three directions from your last chapter...</p>}
         <div className="space-y-3"><textarea aria-label="My own next chapter idea" placeholder="Or write your own direction..." className="w-full rounded-xl border border-white/15 bg-neutral-950 p-3 text-white placeholder:text-neutral-500" value={custom} onChange={event => { setCustom(event.target.value); if (event.target.value.trim()) setChosen(null); }} />
           {guiding && <textarea aria-label="Optional chapter guidance" placeholder="Anything else you want in this chapter? Heat, drama, cast, a specific beat..." className="w-full rounded-xl border border-white/15 bg-neutral-950 p-3 text-white placeholder:text-neutral-500" value={guidance} onChange={event => setGuidance(event.target.value)} />}
           <div className="flex flex-wrap gap-2"><button className={button} disabled={busy || (!chosen && !custom.trim())} onClick={() => { const item = flow.directions?.find(value => value.id === chosen); onNext(custom.trim() || item?.direction || "", guiding ? guidance.trim() : undefined); }}>{chosen ? "Write with my guidance" : "Write my idea"}</button>

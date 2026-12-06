@@ -42,6 +42,13 @@ export async function POST(request: Request) {
     if (error || !saved) return json({ error: 'This story could not be found in your account. Save it before generating.' }, 404);
     const remote = { storyBible: saved.form, chapters: saved.chapters ?? [], storyState: saved.story_state ?? {} } as StoryWorkspace;
     if (chapterSourceFingerprint(remote) !== body.sourceFingerprint) return json({ error: 'This story changed on another device. Reopen it before generating so newer edits are preserved.' }, 409);
+    if (input.guidedNext && Date.parse(input.guidedSourceUpdatedAt ?? '') !== Date.parse(saved.updated_at)) {
+      return json({ error: 'The saved story was updated. Reopen it before starting the next chapter.' }, 409);
+    }
+    if (input.guidedNext && (input.operation !== 'generate' || !input.autoComplete || input.pending ||
+      Boolean(saved.custom_rewrite?.trim()) || remote.storyState.chapterGuidanceDraft)) {
+      return json({ error: 'This story has an unfinished draft or open guidance. Reopen it before starting a different chapter.' }, 409);
+    }
     if (input.pending?.draft.trim() && input.operation !== 'generate' && input.operation !== 'memory' && !validAuthorProtection(input.pending.draft,input.pending.authorProtection)) {
       // Older installed clients did not mark manual edits. Compare their
       // current draft with the saved writer output, not a previous user input.

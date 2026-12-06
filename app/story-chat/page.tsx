@@ -20,6 +20,7 @@ import { supabase } from "../../lib/supabaseClient";
 
 import ChatPanel from "./components/ChatPanel";
 import GuidedFlow from "./components/GuidedFlow";
+import { guidedChapterInput, guidedContinuation, guidedPanelFlow, shouldRouteGuidedChapter, type GuidedDirection } from "../../lib/guided-continuation";
 import ChapterGuidanceCard from "./components/ChapterGuidanceCard";
 import { chapterGuidanceSourceKey, matchesChapterGuidanceSource, requestsChapterGuidance, revisesChapterGuidance, parkChapterDraft, withoutChapterGuidance, discardsChapterGuidance } from "../../lib/chapter-guidance";
 
@@ -1779,7 +1780,7 @@ device.`,
       const response = await fetch("/api/story-chat/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({ id, input, sourceFingerprint: chapterSourceFingerprint(input.autoComplete ? input.story : currentStoryRef.current ?? input.story) }),
+        body: JSON.stringify({ id, input, sourceFingerprint: chapterSourceFingerprint(input.autoComplete && !input.guidedNext ? input.story : currentStoryRef.current ?? input.story) }),
       });
       const data = await readApiJson(response) as { job?: { id: string }; error?: string };
       if (!data.job?.id) throw new Error("The background job was not accepted.");
@@ -1858,18 +1859,16 @@ device.`,
 
   async function writeGuidedChapter(direction: string, extra = "") {
     const source = currentStoryRef.current;
-    if (!source || isThinking) return;
-    const chapterNumber = Math.max(0, ...source.chapters.map(chapter => chapter.number)) + 1;
-    const instruction = `Write chapter ${chapterNumber}.${direction ? ` Direction: ${direction}` : " Begin this story with an engaging opening grounded in its characters and premise."}${extra ? ` Additional author guidance: ${extra}` : ""}`;
-    const next: StoryWorkspace = { ...source, messages: [...source.messages, { id: Date.now(), role: "user", content: instruction }],
-      storyState: { ...source.storyState, guidedFlow: source.storyState.guidedFlow ? { ...source.storyState.guidedFlow, directions: [], directionsSourceHash: undefined } : undefined }, updatedAt: new Date().toISOString() };
-    try {
-      await persistStory(next);
-      currentStoryRef.current = next;
-      await queueChapterBackground({ operation: "generate", story: next, autoComplete: true });
-    } catch (error) { setBackgroundNotice(error instanceof Error ? error.message : "The chapter could not start. Your direction was saved."); }
+    if (!source || isThinking || backgroundBusy || backgroundSubmitInFlight.current || backgroundCheckedFor !== source.id || currentPendingRef.current?.storyId === source.id) return;
+    const next = guidedChapterInput(source, direction, extra);
+    if (!next) return;
+    // Let the durable queue check the original saved snapshot before writing
+    // anything. In particular, never upsert the manuscript from this button.
+    await queueChapterBackground({ operation: "generate", story: next, autoComplete: true, guidedNext: true, guidedSourceUpdatedAt: source.updatedAt });
   }
 
+  const [guidedChoices, setGuidedChoices] = useState<{ key: string; directions?: GuidedDirection[]; error?: true }>({ key: "" });
+  const [guidedRetry, setGuidedRetry] = useState(0);
   const directionRequestRef = useRef("");
   const memoryRefreshRef = useRef("");
   useEffect(() => {
@@ -1890,24 +1889,28 @@ device.`,
     }, 900);
     return () => window.clearTimeout(timer);
   }, [story, isThinking, hasLoadedRemoteStory]);
+  const continuation = story ? guidedContinuation(story) : null;
+  const continuationKey = continuation?.key;
+  const hasSavedDraft = Boolean(story && pendingGeneration?.storyId === story.id);
   useEffect(() => {
-    const latest = story?.chapters.at(-1), flow = story?.storyState.guidedFlow;
-    if (!story || !latest || flow?.stage !== "selected" || isThinking || !hasLoadedRemoteStory || story.storyState.continuityDirtyFromChapter !== undefined) return;
-    const hash = memorySourceHash(latest.content);
-    if (flow.directionsSourceHash === hash || directionRequestRef.current === `${story.id}:${hash}`) return;
-    directionRequestRef.current = `${story.id}:${hash}`;
+    if (!story || !continuation || !continuationKey || !hasLoadedRemoteStory || backgroundBusy ||
+        backgroundCheckedFor !== story.id || hasSavedDraft || story.storyState.chapterGuidanceDraft || isThinking) return;
+    const requestKey = `${continuationKey}:${guidedRetry}`;
+    if (directionRequestRef.current === requestKey) return;
+    directionRequestRef.current = requestKey;
     const source = story;
     void (async () => {
       try {
-        const result = await guidedRequest("directions", { chapter: latest.content, bible: source.storyBible, memory: source.storyState.chapterLedger?.slice(-2) }, source);
-        const current = currentStoryRef.current;
-        if (!current || current.id !== source.id || memorySourceHash(current.chapters.at(-1)?.content ?? "") !== hash) return;
-        const directions = result.directions as NonNullable<StoryState["guidedFlow"]>["directions"];
-        if (!Array.isArray(directions) || directions.length !== 3) throw new Error("Next chapter directions were incomplete.");
-        await persistStory({ ...current, storyState: { ...current.storyState, guidedFlow: { ...current.storyState.guidedFlow!, directions, directionsSourceHash: hash } }, updatedAt: new Date().toISOString() });
-      } catch (error) { setBackgroundNotice(error instanceof Error ? error.message : "Next chapter ideas could not be loaded."); directionRequestRef.current = ""; }
+        const result = await guidedRequest("directions", continuation.payload, source);
+        const directions = result.directions as GuidedDirection[];
+        if (!Array.isArray(directions) || directions.length !== 3 || directions.some(item => !item?.id || !item.title || !item.direction))
+          throw new Error("Next chapter directions were incomplete.");
+        if (directionRequestRef.current === requestKey) setGuidedChoices({ key: continuationKey, directions });
+      } catch {
+        if (directionRequestRef.current === requestKey) setGuidedChoices({ key: continuationKey, error: true });
+      }
     })();
-  }, [story, isThinking, hasLoadedRemoteStory]);
+  }, [story, continuationKey, hasLoadedRemoteStory, backgroundBusy, backgroundCheckedFor, hasSavedDraft, isThinking, guidedRetry]);
 
   async function refreshSavedStory() {
     const current = currentStoryRef.current;
@@ -2009,6 +2012,12 @@ device.`,
       return;
     }
 
+    if (!bibleRequest && !hasPendingChapter && shouldRouteGuidedChapter(story, trimmedMessage)) {
+      setInput("");
+      await writeGuidedChapter("");
+      return;
+    }
+
     const userMessage = {
       id: Date.now(),
 
@@ -2041,11 +2050,6 @@ device.`,
       if (requestStory.storyState.guidedFlow?.stage === "ideas" && /\b(?:different|more|new|none|no|nah|bin|reject)\b/i.test(trimmedMessage)) {
         const flow = requestStory.storyState.guidedFlow;
         await generateGuidedIdeas(requestStory, flow.request, [...flow.rejected, ...flow.ideas.map(idea => `${idea.title}: ${idea.synopsis} (${idea.distinction})`)]);
-        return;
-      }
-      if (requestStory.storyState.guidedFlow?.stage === "selected" && requestsChapterGeneration(trimmedMessage) && !hasPendingChapter) {
-        setIsThinking(false);
-        await writeGuidedChapter(trimmedMessage);
         return;
       }
       if (discardsChapterGuidance(trimmedMessage)) {
@@ -2644,6 +2648,10 @@ justify-center px-5"
   const bibleHasContent = hasStoryBibleContent(storyBible);
   const pendingForCurrentStory =
     pendingGeneration?.storyId === story.id ? pendingGeneration : null;
+  const availableFlow = guidedPanelFlow(story);
+  const panelFlow = availableFlow?.stage === "selected"
+    ? (story.chapters.length && !continuation ? undefined : { ...availableFlow, directions: guidedChoices.key === continuationKey ? guidedChoices.directions : undefined })
+    : availableFlow;
   const visibleChatMessages = messages
     .map((message) => ({
       ...message,
@@ -2980,8 +2988,12 @@ transition hover:bg-pink-400 disabled:cursor-not-allowed disabled:opacity-50"
 
         {activeTab === "chat" && (
           <ChatPanel messages={visibleChatMessages} isThinking={isThinking}
-            guided={story.storyState.guidedFlow ? <GuidedFlow key={story.id} flow={story.storyState.guidedFlow.stage === "selected" && story.chapters.length && story.storyState.guidedFlow.directionsSourceHash !== memorySourceHash(story.chapters.at(-1)?.content ?? "") ? { ...story.storyState.guidedFlow, directions: [] } : story.storyState.guidedFlow}
-              busy={isThinking} hasChapters={Boolean(story.chapters.length)}
+            guided={panelFlow ? <GuidedFlow key={continuationKey ?? story.id} flow={panelFlow}
+              busy={isThinking || backgroundBusy || backgroundCheckedFor !== story.id} hasChapters={Boolean(story.chapters.length)}
+              blocked={Boolean(pendingForCurrentStory || story.storyState.chapterGuidanceDraft)}
+              hasApprovedGuidance={Boolean(continuation?.approvedGuidance)}
+              directionsFailed={guidedChoices.key === continuationKey && guidedChoices.error === true}
+              onRetryDirections={() => { setGuidedChoices({ key: "" }); setGuidedRetry(value => value + 1); }}
               onSelectIdea={id => void selectGuidedIdea(id)}
               onRejectIdea={id => void rejectGuidedIdea(id)}
               onMoreIdeas={() => { const flow = story.storyState.guidedFlow!; void generateGuidedIdeas(story, flow.request, [...flow.rejected, ...flow.ideas.map(idea => `${idea.title}: ${idea.synopsis} (${idea.distinction})`)]); }}

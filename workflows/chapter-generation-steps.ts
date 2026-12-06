@@ -164,6 +164,10 @@ export async function advanceChapterJob(id: string): Promise<boolean> {
         const range = getContractWordRange(data.chapterBrief);
         const next = Math.max(0, ...data.story.chapters.map(chapter => chapter.number)) + 1;
         const generated = data.generatedChapter;
+        if (input.guidedNext && ((generated.kind ?? 'chapter') !== 'chapter' ||
+          (generated.replaceChapterNumber != null && generated.replaceChapterNumber !== next))) {
+          throw new Error('The planner targeted a different chapter. No existing chapter was replaced.');
+        }
         const replacement = generated.replaceChapterNumber === next && !data.story.chapters.some(chapter => chapter.number === next)
           ? { ...generated, replaceChapterNumber: null } : generated;
         state.pending = { storyId: state.story.id, generatedChapter: replacement, chapterBrief: data.chapterBrief, latestUserMessage: input.story.messages.at(-1)?.content ?? '', draft: '', minimumWordCount: range?.minimum ?? 2000, maximumWordCount: range?.maximum ?? 4000, diagnostics: state.diagnostics };

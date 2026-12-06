@@ -9,9 +9,9 @@ const db={from:table=>{let filters=[],update,insert;const q={select:()=>q,eq:(k,
 const api=load('app/api/story-chat/jobs/route.ts',{
   '@supabase/supabase-js':{createClient:()=>({auth:{getUser:async token=>({data:{user:{id:token==='owner'?owner:'other'}},error:null})}})},
   'next/server':{NextResponse:{json:(data,o)=>new Response(JSON.stringify(data),{status:o?.status??200})}},
-  'workflow/api':{start:async()=>{starts++;return {runId:'workflow'};}},
+  '../../../../lib/author-style-server':{approvedStyleFor:async()=>''},
+  '../../../../lib/background-queue':{startBackground:async()=>{starts++;return {runId:'workflow'};}},
   '../../../../lib/social-job-db':{jobAdmin:()=>db},
-  '../../../../workflows/chapter-generation':{generateChapterJob:()=>{}},
 });
 const req=(token,body)=>new Request('http://test/jobs',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(body)});
 const body={id:jobId,input:{operation:'generate',story},sourceFingerprint:fp(story)};
@@ -33,6 +33,17 @@ const body={id:jobId,input:{operation:'generate',story},sourceFingerprint:fp(sto
  assert.equal((await api.POST(req('owner',{...memoryBody,input:{...memoryBody.input,memoryBuildApproved:true}}))).status,202);
  assert.equal(starts,1);
  assert.equal(jobs[0].input.operation,'memory');
+ jobs=[];starts=0;
+ const guidedStory={...memoryStory,storyState:{guidedFlow:{stage:'selected',request:'',rejected:[],ideas:[]}}};
+ const next={id:jobId,input:{operation:'generate',story:guidedStory,autoComplete:true,guidedNext:true,guidedSourceUpdatedAt:saved.updated_at},sourceFingerprint:fp(memoryStory)};
+ saved.custom_rewrite=JSON.stringify({draft:'Do not overwrite'});
+ assert.equal((await api.POST(req('owner',next))).status,409);
+ saved.custom_rewrite='';
+ const stale={...next,input:{...next.input,guidedSourceUpdatedAt:'2026-10-26T12:00:00Z'}};
+ assert.equal((await api.POST(req('owner',stale))).status,409);
+ assert.equal(starts,0);
+ assert.equal((await api.POST(req('owner',next))).status,202);
+ assert.equal(starts,1);
  console.log('PASS: authenticated owner-only submission, stale-source rejection, durable request storage, request-ID idempotency and active-story deduplication.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

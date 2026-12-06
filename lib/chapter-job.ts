@@ -8,6 +8,9 @@ export type ChapterJobInput = {
   operation: 'generate' | 'write' | 'complete' | 'memory';
   /** The guided route finishes editing, quality review and continuity in one job. */
   autoComplete?: boolean;
+  /** Guided start requires the original saved story and no active draft. */
+  guidedNext?: true;
+  guidedSourceUpdatedAt?: string;
   memoryBuildApproved?: boolean;
   action?: SectionAction;
   sectionInstruction?: string;
