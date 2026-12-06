@@ -86,13 +86,16 @@ export async function POST(request: Request) {
         const bible = story.form as { characters?: unknown } | null;
         return list(bible?.characters, 40).map(entry => entry.split(":")[0]);
       })])].slice(0, 500);
-      const direction = `Develop this chosen MM romance in one step, no questionnaire. Return {"relationship":"","subgenre":"","setting":"","pov":"","heatLevel":"","burnPacing":"","tropes":[""],"notes":[""],"characters":[{"name":"","description":"","visualPrompt":""},{"name":"","description":"","visualPrompt":""}],"world":{"label":"","description":"","visualPrompt":""}}. Exactly two distinct adult leads, with different voices, drives and ways of behaving. Believable varied full names, including surnames; avoid all prior names. Real-world places where suitable, plausible fictional places otherwise. Do not preplan chapters or decide the whole plot. Their descriptions and setting become a working Story Bible.`;
+      const direction = `Develop this chosen MM romance in one step, no questionnaire. Return {"relationship":"","subgenre":"","setting":"","pov":"","heatLevel":"","burnPacing":"","tropes":[""],"notes":[""],"characters":[{"name":"","description":"","visualPrompt":""},{"name":"","description":"","visualPrompt":""}],"world":{"label":"","description":"","visualPrompt":""}}. Exactly two distinct adult leads, with different voices, drives and ways of behaving. Believable varied full names, including surnames; avoid reused first names and surnames from prior books. Never default to Blackthorn or Mercer. Real-world places where suitable, plausible fictional places otherwise. Do not preplan chapters or decide the whole plot. Their descriptions and setting become a working Story Bible.`;
       let result = await modelJson(openai, direction, { title, synopsis, authorRequest: words(body.request), priorNames });
       const taken = new Set(priorNames.map(name => name.toLowerCase().trim()));
+      const takenFirst = new Set(priorNames.map(name => name.toLowerCase().trim().split(/\s+/)[0]));
+      const takenLast = new Set([...priorNames.map(name => name.toLowerCase().trim().split(/\s+/).at(-1)), "blackthorn", "mercer"]);
       for (let attempt = 0; attempt < 2; attempt++) {
         const names = (Array.isArray(result.characters) ? result.characters : []).map(character => words((character as Record<string, unknown>)?.name, 100).toLowerCase());
+        const firstNames = names.map(name => name.split(/\s+/)[0]);
         const surnames = names.map(name => name.split(/\s+/).at(-1));
-        if (names.length === 2 && names[0] !== names[1] && names.every(name => name && !taken.has(name)) && surnames[0] !== surnames[1]) break;
+        if (names.length === 2 && names[0] !== names[1] && firstNames[0] !== firstNames[1] && surnames[0] !== surnames[1] && names.every((name, i) => name && !taken.has(name) && !takenFirst.has(firstNames[i]) && !takenLast.has(surnames[i]))) break;
         if (attempt === 1) throw new Error("NovelForge could not find distinct names. Ask for another set.");
         result = await modelJson(openai, direction, { title, synopsis, authorRequest: words(body.request), priorNames, rejectedNames: names });
       }
