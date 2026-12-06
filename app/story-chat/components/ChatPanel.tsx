@@ -7,8 +7,9 @@ type ChatPanelProps = {
   isThinking: boolean;
   guidanceDraft?: StoryState['chapterGuidanceDraft'];
   guidance?: ReactNode;
+  guided?: ReactNode;
 };
-export default function ChatPanel({ messages, isThinking, guidanceDraft, guidance }: ChatPanelProps) {
+export default function ChatPanel({ messages, isThinking, guidanceDraft, guidance, guided }: ChatPanelProps) {
   const scrollContainerRef = useRef<HTMLElement>(null);
   const guidanceRef = useRef<HTMLDivElement>(null);
   const activeIndex = guidanceDraft ? guidanceMessageIndex(messages, guidanceDraft.text) : -1;
@@ -33,6 +34,7 @@ export default function ChatPanel({ messages, isThinking, guidanceDraft, guidanc
       </div>;
     })}
     {hasCurrentGuidance && <div ref={guidanceRef}>{guidance}</div>}
+    {guided}
     {isThinking && <p role="status" className="text-sm text-neutral-400">Working on your story...</p>}
   </section>;
 }

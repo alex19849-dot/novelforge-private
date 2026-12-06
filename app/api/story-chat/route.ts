@@ -2454,7 +2454,7 @@ workspace.`,
         ));
     if (isWriterMode) {
       const missingFields = missingStoryBibleFields(sanitiseStoryBible(currentStory.storyBible));
-      if (missingFields.length) {
+      if (missingFields.length && currentStory.storyState.guidedFlow?.stage !== "selected") {
         return NextResponse.json({
           error: `Your saved Story Bible is missing: ${missingFields.join(", ")}. Add those fields before generating a chapter. No model call was made and your saved draft is unchanged.`,
           diagnostics: planningDiagnostics,
@@ -3541,7 +3541,7 @@ Use this draft only to answer the user's question. Never rewrite, continue, repa
       throw new Error("The model did not return a usable story title.");
     }
 
-    if (isWriterMode && missingStoryBibleFields(mergedStoryBible).length) {
+    if (isWriterMode && currentStory.storyState.guidedFlow?.stage !== "selected" && missingStoryBibleFields(mergedStoryBible).length) {
       throw new Error(`The chapter response is missing Story Bible fields: ${missingStoryBibleFields(mergedStoryBible).join(", ")}. Your saved Story Bible and draft are unchanged.`);
     }
 

@@ -248,6 +248,7 @@ function cleanStateForAnalysis(value: unknown): Record<string, unknown> {
   delete state.chapterPlans;
   delete state.latestChapterEnding;
   delete state.memoryCorrections;
+  delete state.guidedFlow;
 
   if (Array.isArray(state.chapterLedger)) {
     state.chapterLedger = state.chapterLedger
@@ -490,7 +491,7 @@ unearned escalation. Each chapter's intimacyMilestone must record, when present,
 who initiated, the significant acts or boundary crossed, established roles or
 deliberate role changes, the scene's emotional mode, what was genuinely new,
 and the immediate relational consequence. Do not turn explicit prose into an
-anatomy inventory. Record only details needed to preserve character, consent,
+anatomy inventory. Record only details needed to preserve character,
 continuity and future scene freshness. If no new milestone occurred, state that
 plainly rather than restating the furthest previous act.
 

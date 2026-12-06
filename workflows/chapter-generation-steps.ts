@@ -3,6 +3,7 @@ import { protectAuthorChanges, assertAuthorChangesKept } from '../lib/author-pro
 import { EDITORIAL_VERSION, editorialProcessed, editorialTargets, updateWriterRegions, applyEditorialEdits, verifiedEditorialEdits, reserveEditorialBudget, reconcileEditorialCost, type EditorialTarget, type EditorialEdit, type EditorialIssue } from '../lib/prose-editorial';
 import { EditorialRepairLimitError, buildEditorialReview, buildEditorialRepair, parseEditorialRepairs, readEditorialReview, executeEditorialCall, editorialLimit, type EditorialContext } from '../lib/prose-editorial-server';
 import { priorProseContext } from '../lib/prose-history';
+import { refreshGuidedBible } from '../lib/guided-bible';
 import { jobAdmin } from '../lib/social-job-db';
 import type { ChapterJobInput } from '../lib/chapter-job';
 import type { StoryWorkspace, GenerationDiagnostic, StoryChapter, StoryChatResponse } from '../app/story-chat/types';
@@ -83,7 +84,7 @@ function acceptEditorial(state: Checkpoint, input: ChapterJobInput, contextHash:
     automaticEditorial: { version: EDITORIAL_VERSION, status: retained.length ? 'checked_with_issues' : 'passed', originalHash: work?.sourceHash ?? memorySourceHash(content), checkedHash: memorySourceHash(content), contextHash,
       edits: work?.edits ?? [], reservedUsd: work?.reservedUsd ?? 0, ...(retained.length ? { retained } : {}) } };
   delete state.editorialWork;
-  state.phase = input.operation === 'complete' ? 'quality' : 'ready';
+  state.phase = input.operation === 'complete' || input.autoComplete ? 'quality' : 'ready';
 }
 function retainOriginalAfterEditorialIssue(state: Checkpoint, input: ChapterJobInput, contextHash: string, reason: string) {
   // Leave the current chapter intact when an automatic correction cannot proceed.
@@ -123,7 +124,7 @@ export async function advanceChapterJob(id: string): Promise<boolean> {
         if (state.story.chapters.length && (missing || dirty !== undefined)) {
           state.ledgerBatches = ledgerBatches(state.story.chapters, missing ? undefined : dirty);
           state.ledgerIndex = 0;
-          state.story = { ...state.story, storyState: missing ? { ...EMPTY_STORY_STATE, memoryCorrections: input.story.storyState.memoryCorrections ?? [] } : getStoryStateBeforeChapter(state.story.storyState, dirty!) };
+          state.story = { ...state.story, storyState: missing ? { ...EMPTY_STORY_STATE, guidedFlow: input.story.storyState.guidedFlow, memoryCorrections: input.story.storyState.memoryCorrections ?? [] } : getStoryStateBeforeChapter(state.story.storyState, dirty!) };
           state.phase = 'preledger';
         } else state.phase = 'plan';
       } else {
@@ -139,15 +140,15 @@ export async function advanceChapterJob(id: string): Promise<boolean> {
       if (batch?.length) {
         const data = await readApiJson(await ledgerChapter(request({ storyBible: state.story.storyBible, storyState: state.story.storyState, chapters: batch, chapter: batch.at(-1), rebuildMode: 'batch' })));
         if (!isLedgerResponse(data)) throw new Error('The continuity worker returned an invalid ledger.');
-        state.story = { ...state.story, storyState: { ...data.storyState, memoryCorrections: input.story.storyState.memoryCorrections ?? [], chapterPlans: state.story.storyState.chapterPlans ?? [] } };
+        state.story = { ...state.story, storyState: { ...data.storyState, guidedFlow: state.story.storyState.guidedFlow ?? input.story.storyState.guidedFlow, memoryCorrections: input.story.storyState.memoryCorrections ?? [], chapterPlans: state.story.storyState.chapterPlans ?? [] } };
         state.diagnostics.push(...data.diagnostics);
         state.ledgerIndex = index + 1;
       }
       if (!state.ledgerBatches?.[state.ledgerIndex ?? 0]) {
         delete state.story.storyState.continuityDirtyFromChapter;
-        if (state.phase === 'preledger') state.phase = 'plan';
+        if (state.phase === 'preledger') { state.story = refreshGuidedBible(state.story); state.phase = 'plan'; }
         else {
-          state.story = { ...state.story, storyState: { ...state.story.storyState, lastGenerationDiagnostics: state.diagnostics }, messages: [...state.story.messages, { id: Date.now(), role: 'assistant', content: input.operation === 'memory' ? 'Narrative memory built from the accepted chapters. Your manuscript and Story Bible are unchanged.' : 'Chapter completed and continuity updated.' }], updatedAt: new Date().toISOString() };
+          state.story = refreshGuidedBible({ ...state.story, storyState: { ...state.story.storyState, lastGenerationDiagnostics: state.diagnostics }, messages: [...state.story.messages, { id: Date.now(), role: 'assistant', content: input.operation === 'memory' ? 'Narrative memory built from the accepted chapters.' : 'Chapter completed and continuity updated.' }], updatedAt: new Date().toISOString() });
           if (input.operation !== 'memory') state.pending = undefined;
           state.phase = 'ready';
         }
@@ -209,7 +210,7 @@ export async function advanceChapterJob(id: string): Promise<boolean> {
     } else if (state.phase === 'editorial') {
       const context = editorialContext(state,input), contextHash = editorialContextHash(context);
       if (editorialProcessed(state.pending?.automaticEditorial, context.content, contextHash)) {
-        state.phase = input.operation === 'complete' ? 'quality' : 'ready';
+        state.phase = input.operation === 'complete' || input.autoComplete ? 'quality' : 'ready';
       } else {
         const review = buildEditorialReview(context), sourceHash = memorySourceHash(context.content);
         const recovery = state.pending?.editorialReviewRecovery;
@@ -318,7 +319,7 @@ export async function advanceChapterJob(id: string): Promise<boolean> {
       state.story = completed;
       state.ledgerBatches = rebuild ? ledgerBatches(completed.chapters) : [[completed.chapters.find(chapter => chapter.number === number)!]];
       state.ledgerIndex = 0;
-      if (rebuild) state.story = { ...completed, storyState: { ...EMPTY_STORY_STATE, memoryCorrections: before.storyState.memoryCorrections ?? [], chapterPlans: before.storyState.chapterPlans ?? [], voiceProfiles: before.storyState.voiceProfiles ?? [] } };
+      if (rebuild) state.story = { ...completed, storyState: { ...EMPTY_STORY_STATE, guidedFlow: before.storyState.guidedFlow, memoryCorrections: before.storyState.memoryCorrections ?? [], chapterPlans: before.storyState.chapterPlans ?? [], voiceProfiles: before.storyState.voiceProfiles ?? [] } };
       state.phase = 'ledger';
     }
     await saveCheckpoint(id, state);

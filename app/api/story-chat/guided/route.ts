@@ -1,0 +1,127 @@
+import OpenAI from "openai";
+import { createClient } from "@supabase/supabase-js";
+import { NextResponse } from "next/server";
+import { jobAdmin } from "../../../../lib/social-job-db";
+
+export const runtime = "nodejs";
+export const maxDuration = 300;
+
+const words = (value: unknown, max = 2000) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const list = (value: unknown, max = 30) => Array.isArray(value) ? value.filter((v): v is string => typeof v === "string").map(v => words(v, 350)).filter(Boolean).slice(0, max) : [];
+const json = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: { "Cache-Control": "no-store" } });
+
+async function owner(request: Request, storyId: string) {
+  const token = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  if (!token) return null;
+  const auth = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data, error } = await auth.auth.getUser(token);
+  if (error || !data.user) return null;
+  const { data: story } = await jobAdmin().from("stories").select("id").eq("id", storyId).eq("user_id", data.user.id).maybeSingle();
+  return story ? data.user.id : null;
+}
+
+async function modelJson(openai: OpenAI, instruction: string, input: unknown) {
+  const result = await openai.responses.create({
+    model: "gpt-5.6-terra",
+    reasoning: { effort: "low" },
+    input: [
+      { role: "system", content: `${instruction}\nReturn a JSON object only. All romantic characters are adults aged 18 or older. Use names and locations that suit the actual setting, never a stock fantasy name unless the author asks for it.` },
+      { role: "user", content: JSON.stringify(input) },
+    ],
+    text: { format: { type: "json_object" } },
+  });
+  if (!result.output_text) throw new Error("NovelForge returned no story ideas.");
+  return JSON.parse(result.output_text) as Record<string, unknown>;
+}
+
+async function artwork(openai: OpenAI, userId: string, storyId: string, prompt: string, label: string) {
+  const result = await openai.images.generate({
+    model: "gpt-image-2",
+    prompt: `A polished, lifelike editorial visual reference for an original romance novel. ${prompt}. Natural physical detail, convincing light and clothing, no text, lettering, logos, watermark or book cover. Distinct composition.`,
+    n: 1, size: "1024x1536", quality: "medium", output_format: "jpeg", output_compression: 88,
+  });
+  const base64 = result.data?.[0]?.b64_json;
+  if (!base64) throw new Error(`No image was returned for ${label}.`);
+  const path = `story-assets/${userId}/${storyId}/${crypto.randomUUID()}.jpg`;
+  const db = jobAdmin();
+  const { error } = await db.storage.from("social-media").upload(path, Buffer.from(base64, "base64"), { contentType: "image/jpeg", upsert: false });
+  if (error) throw new Error(`Could not save the ${label} image: ${error.message}`);
+  return db.storage.from("social-media").getPublicUrl(path).data.publicUrl;
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json() as Record<string, unknown>;
+    const storyId = words(body.storyId, 100);
+    const userId = await owner(request, storyId);
+    if (!userId) return json({ error: "Sign in and save this story before creating visual ideas." }, 401);
+    if (!process.env.OPENAI_API_KEY) return json({ error: "Story generation is not configured." }, 503);
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    const action = words(body.action, 30);
+
+    if (action === "ideas") {
+      const requestText = words(body.request);
+      if (!requestText) return json({ error: "Tell NovelForge what kind of story you want." }, 400);
+      const rejected = list(body.rejected, 100);
+      const count = body.count === 1 ? 1 : 3;
+      const result = await modelJson(openai, `Give exactly ${count} distinct, commercially interesting MM romance story concept${count === 1 ? "" : "s"}. Each must have a concise title, a 2-3 sentence synopsis, a short distinction describing its unique engine, and a concrete visualPrompt for an atmospheric image. The concepts must differ from all rejected or already displayed ideas in central situation, relationship dynamic and external conflict, not merely wording or names. Never recycle rejected ideas. Do not force a chapter count, investigation plot or fixed escalation. Return {"ideas":[{"title":"","synopsis":"","distinction":"","visualPrompt":""}]}.`, { request: requestText, rejected });
+      const raw = Array.isArray(result.ideas) ? result.ideas : [];
+      if (raw.length !== count) throw new Error("NovelForge did not return the requested story ideas. Try again.");
+      const ideas = await Promise.all(raw.map(async (value, index) => {
+        const idea = value && typeof value === "object" ? value as Record<string, unknown> : {};
+        const title = words(idea.title, 100), synopsis = words(idea.synopsis, 600), distinction = words(idea.distinction, 250);
+        if (!title || !synopsis || !distinction) throw new Error("An idea was incomplete. Try another set.");
+        return { id: crypto.randomUUID(), title, synopsis, distinction,
+          imageUrl: await artwork(openai, userId, storyId, `${requestText}. ${words(idea.visualPrompt, 700) || synopsis}`, `idea ${index + 1}`) };
+      }));
+      return json({ ideas });
+    }
+
+    if (action === "select") {
+      const concept = body.concept && typeof body.concept === "object" ? body.concept as Record<string, unknown> : {};
+      const title = words(concept.title, 100), synopsis = words(concept.synopsis, 700);
+      if (!title || !synopsis) return json({ error: "Choose a story idea first." }, 400);
+      const { data: otherStories } = await jobAdmin().from("stories").select("form").eq("user_id", userId).limit(500);
+      const priorNames = [...new Set([...list(body.priorNames, 200), ...(otherStories ?? []).flatMap(story => {
+        const bible = story.form as { characters?: unknown } | null;
+        return list(bible?.characters, 40).map(entry => entry.split(":")[0]);
+      })])].slice(0, 500);
+      const direction = `Develop this chosen MM romance in one step, no questionnaire. Return {"relationship":"","subgenre":"","setting":"","pov":"","heatLevel":"","burnPacing":"","tropes":[""],"notes":[""],"characters":[{"name":"","description":"","visualPrompt":""},{"name":"","description":"","visualPrompt":""}],"world":{"label":"","description":"","visualPrompt":""}}. Exactly two distinct adult leads, with different voices, drives and ways of behaving. Believable varied full names, including surnames; avoid all prior names. Real-world places where suitable, plausible fictional places otherwise. Do not preplan chapters or decide the whole plot. Their descriptions and setting become a working Story Bible.`;
+      let result = await modelJson(openai, direction, { title, synopsis, authorRequest: words(body.request), priorNames });
+      const taken = new Set(priorNames.map(name => name.toLowerCase().trim()));
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const names = (Array.isArray(result.characters) ? result.characters : []).map(character => words((character as Record<string, unknown>)?.name, 100).toLowerCase());
+        const surnames = names.map(name => name.split(/\s+/).at(-1));
+        if (names.length === 2 && names[0] !== names[1] && names.every(name => name && !taken.has(name)) && surnames[0] !== surnames[1]) break;
+        if (attempt === 1) throw new Error("NovelForge could not find distinct names. Ask for another set.");
+        result = await modelJson(openai, direction, { title, synopsis, authorRequest: words(body.request), priorNames, rejectedNames: names });
+      }
+      const rawCharacters = Array.isArray(result.characters) ? result.characters : [];
+      if (rawCharacters.length !== 2) throw new Error("The character setup was incomplete. Try again.");
+      const world = result.world && typeof result.world === "object" ? result.world as Record<string, unknown> : {};
+      const candidates = [...rawCharacters, world].map(v => v && typeof v === "object" ? v as Record<string, unknown> : {});
+      const assets = await Promise.all(candidates.map(async (value, index) => {
+        const label = words(value.name || value.label, 100), description = words(value.description, 900);
+        if (!label || !description) throw new Error("The visual setup was incomplete. Try again.");
+        return { id: crypto.randomUUID(), label, description, imageUrl: await artwork(openai, userId, storyId, `${title}. ${synopsis}. ${words(value.visualPrompt, 800) || description}`, index === 2 ? "world" : "character") };
+      }));
+      const characters = assets.slice(0, 2).map(asset => `${asset.label}: ${asset.description}`);
+      const bible = { premise: synopsis, relationship: words(result.relationship, 500), subgenre: words(result.subgenre, 100), setting: words(result.setting, 500) || assets[2].description,
+        pov: words(result.pov, 100) || "First person present", heatLevel: words(result.heatLevel, 100) || "Author directed", burnPacing: words(result.burnPacing, 100) || "Author directed",
+        tropes: list(result.tropes, 10), characters, notes: list(result.notes, 10) };
+      return json({ title, bible, assets });
+    }
+
+    if (action === "directions") {
+      const chapter = typeof body.chapter === "string" ? body.chapter.trim().slice(-15000) : "";
+      if (!chapter) return json({ error: "Finish the chapter before choosing what happens next." }, 400);
+      const result = await modelJson(openai, `Suggest exactly three fresh, specific and distinct ways the NEXT chapter could move, grounded in the accepted chapter ending and established continuity. Each direction is one or two sentences, describes action and character choice rather than a vague theme. Vary the balance of romance, humour and external complication. Do not prescribe heat or a full-book arc. Return {"directions":[{"title":"","direction":""}]}.`, { bible: body.bible, memory: body.memory, chapter });
+      const raw = Array.isArray(result.directions) ? result.directions : [];
+      if (raw.length !== 3) throw new Error("NovelForge did not return three next-chapter directions.");
+      return json({ directions: raw.map(value => { const item = value && typeof value === "object" ? value as Record<string, unknown> : {}; return { id: crypto.randomUUID(), title: words(item.title, 90), direction: words(item.direction, 500) }; }) });
+    }
+    return json({ error: "Unknown guided-story action." }, 400);
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : "Story creation failed." }, 500);
+  }
+}

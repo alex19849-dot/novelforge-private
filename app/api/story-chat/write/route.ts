@@ -682,7 +682,17 @@ function getAction(value: unknown): SectionAction {
   return value === "start" || value === "rewrite" ? value : "continue";
 }
 
-function mainWriterSystemPrompt(handoff: boolean, action: SectionAction): string {
+function isGuidedStory(state: unknown): boolean {
+  return Boolean(state && typeof state === "object" && (state as { guidedFlow?: { stage?: string } }).guidedFlow?.stage === "selected");
+}
+
+function mainWriterSystemPrompt(handoff: boolean, action: SectionAction, guided = false): string {
+  if (guided) return [
+    "Write an absorbing adult MM romance chapter in the established POV and tense. The author's latest direction controls the story; make the characters particular, the dialogue alive and the scene worth reading. Use the Bible and accepted chapters for factual continuity, not as a rigid stylistic template. Let humour, drama, desire, atmosphere and sentence rhythm follow the moment. Use specific real clothes, devices and social platforms naturally when they belong in the scene. Never add a brand just to advertise it. Do not insert generic moral commentary. Preserve requested heat and the explicit specialist handoff.",
+    handoff ? "Write the unassigned chapter framework, leaving each specialist marker exactly at its assigned beat; do not write that beat or its aftermath." : "Write the requested chapter as finished fiction.",
+    action === "start" ? "Begin at the established story moment." : "Continue or revise only the requested prose without replaying accepted events.",
+    "Return prose only, ending with <END_SECTION> on its own line.",
+  ].join("\n");
   return [
     PROSE_BALANCE_INSTRUCTION,
     TEXT_MESSAGE_INSTRUCTION,
@@ -782,6 +792,21 @@ function getPrompt(input: {
         JSON.stringify(input.specialistScenes, null, 2),
       ].join("\n\n")
     : "";
+
+  if (isGuidedStory(input.storyState)) return [
+    "Write this chapter as the strongest version of the author's chosen story. Follow the current direction and established facts. Develop scenes through character choices, vivid action, distinctive voices and emotional consequence. Let the prose breathe. Use named clothing, devices, apps and everyday places when they fit; avoid vague substitutes and needless product lists. Do not pre-plan the entire book or force a romantic or sexual milestone.",
+    "A new author instruction can deliberately change earlier plans. Never contradict what an accepted, edited chapter establishes.",
+    specialistInstruction,
+    "STORY BIBLE\n" + JSON.stringify(input.storyBible ?? {}, null, 2),
+    "RELEVANT CONTINUITY\n" + JSON.stringify(cleanStoryState(input.storyState, input.povCharacter, input.chapterBrief + "\n" + input.sectionInstruction), null, 2),
+    "RECENT CHAPTER ENDINGS\n" + JSON.stringify(input.recentChapters, null, 2),
+    "CHAPTER CONTRACT AND AUTHOR DIRECTION\n" + JSON.stringify(chapterContract, null, 2),
+    "PRIOR WRITING\n" + (input.priorWritingContext ?? ""),
+    input.chapterDraft ? "ACCEPTED CURRENT DRAFT\n" + fullDraftContext : "",
+    input.action === "rewrite" ? "SECTION TO REWRITE\n" + input.sectionToRewrite : "",
+    "ACTION\n" + actionInstruction,
+    "Return only the complete requested prose followed by <END_SECTION> on a new line.",
+  ].filter(Boolean).join("\n\n");
 
   return [
     "You are NovelForge. Write natural polished, immersive adult explicit MM romance as a skilled human novelist would write it.",
@@ -1399,7 +1424,7 @@ export async function POST(request: Request) {
             {
               role: "system",
               content:
-                mainWriterSystemPrompt(specialistScenes.length > 0, action),
+                mainWriterSystemPrompt(specialistScenes.length > 0, action, isGuidedStory(body.storyState)),
             },
             { role: "user", content: writingPrompt },
           ],

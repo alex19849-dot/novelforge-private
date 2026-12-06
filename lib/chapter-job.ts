@@ -6,6 +6,8 @@ export type ChapterJobInput = {
   authorStyleContext?: string;
   pending?: PendingChapterGeneration;
   operation: 'generate' | 'write' | 'complete' | 'memory';
+  /** The guided route finishes editing, quality review and continuity in one job. */
+  autoComplete?: boolean;
   memoryBuildApproved?: boolean;
   action?: SectionAction;
   sectionInstruction?: string;

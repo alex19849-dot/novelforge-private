@@ -289,6 +289,19 @@ export type GenerationDiagnostic = {
 };
 
 export type StoryState = {
+  /** Chat-first creation. Rejected ideas are retained only to avoid repeats. */
+  guidedFlow?: {
+    stage: "ideas" | "selected";
+    request: string;
+    rejected: string[];
+    ideas: Array<{ id: string; title: string; synopsis: string; distinction: string; imageUrl: string }>;
+    selectedId?: string;
+    assets?: Array<{ id: string; label: string; description: string; imageUrl: string }>;
+    directions?: Array<{ id: string; title: string; direction: string }>;
+    directionsSourceHash?: string;
+    /** Exact notes generated from accepted chapters, to replace after an edit. */
+    chapterBibleNotes?: string[];
+  };
   /** Bounded account-approved preferences carried as prompt context, never story canon. */
   authorStyleContext?: string;
   /** Unfinished work retained when approved guidance starts a different draft. */
