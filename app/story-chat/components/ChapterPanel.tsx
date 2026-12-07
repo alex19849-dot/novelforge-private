@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type ReactNode,
   type SetStateAction,
 } from "react";
 import { sectionLabel, specialSectionTitle } from "../../../lib/story-section";
@@ -68,6 +69,27 @@ type ChapterPanelProps = {
 };
 
 const MESSAGE_PATTERN = /^([A-Z][A-Z .'-]{0,30}):\s+([\s\S]+)$/;
+const INLINE_FORMAT_PATTERN = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_)/g;
+
+function renderInlineFormatting(text: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  let previousIndex = 0;
+  for (const match of text.matchAll(INLINE_FORMAT_PATTERN)) {
+    const index = match.index;
+    const token = match[0];
+    const isBold = token.startsWith("**");
+    const marker = isBold ? "**" : token[0];
+    const inner = token.slice(marker.length, -marker.length);
+    if (!inner.trim() || inner !== inner.trim() || (index > 0 && text[index - 1] === "\\")) continue;
+    if (index > previousIndex) parts.push(text.slice(previousIndex, index));
+    // Keep the markers in the DOM so reader selections retain exact source offsets.
+    const content = <><span hidden aria-hidden="true">{marker}</span>{inner}<span hidden aria-hidden="true">{marker}</span></>;
+    parts.push(isBold ? <strong key={index}>{content}</strong> : <em key={index}>{content}</em>);
+    previousIndex = index + token.length;
+  }
+  if (previousIndex < text.length) parts.push(text.slice(previousIndex));
+  return parts;
+}
 
 function progressKey(storyId: string): string {
   return `novelforge-reader-scroll-${storyId}`;
@@ -577,10 +599,10 @@ export default function ChapterPanel({
       >
         {message ? (
           <>
-            <strong>{message[1]}:</strong>{paragraph.slice(message[1].length + 1, paragraph.length - message[2].length)}<em>{message[2]}</em>
+            <strong>{message[1]}:</strong>{paragraph.slice(message[1].length + 1, paragraph.length - message[2].length)}<em>{renderInlineFormatting(message[2])}</em>
           </>
         ) : (
-          paragraph
+          renderInlineFormatting(paragraph)
         )}
       </p>
     );

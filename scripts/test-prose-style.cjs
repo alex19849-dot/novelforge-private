@@ -86,7 +86,7 @@ function checkStyle(prompt) {
   assert.equal(response.status, 200);
   checkStyle(calls.at(-1).messages[1].content);
 
-  const chapterContent = 'I pick up my phone.\n\nJESSE:   Are you coming home?\n\nKAINON: Yes, give me ten minutes.\n\n“See you soon,” I tell him.\n\nI pause—then send another message.';
+  const chapterContent = 'I pick up my phone.\n\nJESSE:   Are you coming home?\n\nKAINON: Yes, give me ten minutes.\n\n“See you soon,” I tell him.\n\nI pause—then send another message.\n\n*I should tell him.* He waits. **Now.**';
   const Panel = load('app/story-chat/components/ChapterPanel.tsx').default;
   const html = renderToStaticMarkup(React.createElement(Panel, {
     storyId: 'test', storyTitle: 'Test', chapters: [{ id: 'one', number: 1, kind: 'chapter', title: 'Chapter 1', povCharacter: 'Sam', content: chapterContent }], readerOpen: true,
@@ -98,7 +98,22 @@ function checkStyle(prompt) {
   assert(message);
   assert.equal(message.querySelector('strong').textContent, 'JESSE:');
   assert.equal(message.querySelector('em').textContent, 'Are you coming home?');
+  const thought = paragraphs.find(p => p.textContent.startsWith('*I should tell him.*'));
+  assert(thought, 'The inner thought is present in the reader');
+  assert.equal(thought.querySelector('em').childNodes[1].textContent, 'I should tell him.');
+  assert.equal(thought.querySelector('strong').childNodes[1].textContent, 'Now.');
+  assert.equal(thought.querySelectorAll('[hidden]').length, 4, 'Formatting markers are visually hidden');
   for (const p of paragraphs) assert.equal(p.textContent, chapterContent.slice(+p.dataset.sourceStart, +p.dataset.sourceEnd), 'Styling preserves exact source offsets for passage rewriting');
+  const { selectedReaderPassage } = load('app/story-chat/readerSelection.ts');
+  const thoughtText = thought.querySelector('em').childNodes[1];
+  const range = dom.window.document.createRange();
+  range.setStart(thoughtText, 0);
+  range.setEnd(thoughtText, thoughtText.textContent.length);
+  range.getClientRects = () => [{ left: 10, top: 10, bottom: 20 }];
+  const selection = dom.window.getSelection();
+  selection.addRange(range);
+  const selectedThought = selectedReaderPassage(dom.window.document.querySelector('[data-reader-content]'), () => chapterContent, selection);
+  assert.equal(selectedThought?.passage, 'I should tell him.', 'Selecting italic text still maps to the original manuscript');
   assert(!paragraphs.find(p => p.textContent.startsWith('“See')).querySelector('em'), 'Spoken dialogue stays normal');
   dom.window.close();
 
@@ -113,6 +128,8 @@ function checkStyle(prompt) {
   const runs = [...word.window.document.getElementsByTagNameNS(ns, 'r')];
   const sender = runs.find(r => r.textContent === 'JESSE:');
   const body = runs.find(r => r.textContent === 'Are you coming home?');
+  const exportedThought = runs.find(r => r.textContent === 'I should tell him.');
+  assert(exportedThought?.getElementsByTagNameNS(ns, 'i').length, 'Word export also italicizes the thought');
   assert(sender.getElementsByTagNameNS(ns, 'b').length);
   assert(body.getElementsByTagNameNS(ns, 'i').length);
   assert.equal(sender.parentNode.textContent, 'JESSE:   Are you coming home?');
