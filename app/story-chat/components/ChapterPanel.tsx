@@ -68,7 +68,7 @@ type ChapterPanelProps = {
   onOpenChapterPlan?: () => void;
 };
 
-const MESSAGE_PATTERN = /^([A-Z][A-Z .'-]{0,30}):\s+([\s\S]+)$/;
+const MESSAGE_PATTERN = /^([A-Z][A-Z .'-]{0,30}|[A-Z][a-z]+(?:[ '-][A-Z][a-z]+)*):([ \t]+)([^\r\n]+)$/;
 const INLINE_FORMAT_PATTERN = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_)/g;
 
 function renderInlineFormatting(text: string): ReactNode[] {
@@ -89,6 +89,15 @@ function renderInlineFormatting(text: string): ReactNode[] {
   }
   if (previousIndex < text.length) parts.push(text.slice(previousIndex));
   return parts;
+}
+
+function renderReaderParagraph(paragraph: string): ReactNode[] {
+  return paragraph.split(/(\r?\n)/).map((line, index) => {
+    if (line === "\n" || line === "\r\n") return line;
+    const message = line.match(MESSAGE_PATTERN);
+    if (!message) return <span key={index}>{renderInlineFormatting(line)}</span>;
+    return <span key={index}><strong>{message[1]}:</strong>{message[2]}<em>{renderInlineFormatting(message[3])}</em></span>;
+  });
 }
 
 function progressKey(storyId: string): string {
@@ -588,7 +597,6 @@ export default function ChapterPanel({
     sourceStart?: number,
     sourceEnd?: number,
   ) {
-    const message = paragraph.match(MESSAGE_PATTERN);
     return (
       <p
         key={key}
@@ -597,13 +605,7 @@ export default function ChapterPanel({
         data-source-end={sourceEnd}
         className="mb-[1em] whitespace-pre-wrap [overflow-wrap:anywhere]"
       >
-        {message ? (
-          <>
-            <strong>{message[1]}:</strong>{paragraph.slice(message[1].length + 1, paragraph.length - message[2].length)}<em>{renderInlineFormatting(message[2])}</em>
-          </>
-        ) : (
-          renderInlineFormatting(paragraph)
-        )}
+        {renderReaderParagraph(paragraph)}
       </p>
     );
   }

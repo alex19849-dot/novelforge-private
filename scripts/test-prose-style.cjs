@@ -86,7 +86,7 @@ function checkStyle(prompt) {
   assert.equal(response.status, 200);
   checkStyle(calls.at(-1).messages[1].content);
 
-  const chapterContent = 'I pick up my phone.\n\nJESSE:   Are you coming home?\n\nKAINON: Yes, give me ten minutes.\n\n“See you soon,” I tell him.\n\nI pause—then send another message.\n\n*I should tell him.* He waits. **Now.**';
+  const chapterContent = 'I pick up my phone.\n\nJESSE:   Are you coming home?\n\nKAINON: Yes, give me ten minutes.\n\n“See you soon,” I tell him.\n\nI pause—then send another message.\n\n*I should tell him.* He waits. **Now.**\n\nHe checks his phone.\nDAN: On my way.\nNick: Don’t be late.';
   const Panel = load('app/story-chat/components/ChapterPanel.tsx').default;
   const html = renderToStaticMarkup(React.createElement(Panel, {
     storyId: 'test', storyTitle: 'Test', chapters: [{ id: 'one', number: 1, kind: 'chapter', title: 'Chapter 1', povCharacter: 'Sam', content: chapterContent }], readerOpen: true,
@@ -103,6 +103,9 @@ function checkStyle(prompt) {
   assert.equal(thought.querySelector('em').childNodes[1].textContent, 'I should tell him.');
   assert.equal(thought.querySelector('strong').childNodes[1].textContent, 'Now.');
   assert.equal(thought.querySelectorAll('[hidden]').length, 4, 'Formatting markers are visually hidden');
+  const exchange = paragraphs.find(p => p.textContent.startsWith('He checks his phone.'));
+  assert.deepEqual([...exchange.querySelectorAll('strong')].map(node => node.textContent), ['DAN:', 'Nick:'], 'Each text line keeps its sender in bold');
+  assert.deepEqual([...exchange.querySelectorAll('em')].map(node => node.textContent), ['On my way.', 'Don’t be late.'], 'Each message body is italic');
   for (const p of paragraphs) assert.equal(p.textContent, chapterContent.slice(+p.dataset.sourceStart, +p.dataset.sourceEnd), 'Styling preserves exact source offsets for passage rewriting');
   const { selectedReaderPassage } = load('app/story-chat/readerSelection.ts');
   const thoughtText = thought.querySelector('em').childNodes[1];
