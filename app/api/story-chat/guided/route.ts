@@ -37,7 +37,7 @@ async function modelJson(openai: OpenAI, instruction: string, input: unknown) {
 async function artwork(openai: OpenAI, userId: string, storyId: string, prompt: string, label: string) {
   const result = await openai.images.generate({
     model: "gpt-image-2",
-    prompt: `A polished, lifelike editorial visual reference for an original romance novel. ${prompt}. Natural physical detail, convincing light and clothing, no text, lettering, logos, watermark or book cover. Distinct composition.`,
+    prompt: `A polished, lifelike editorial visual reference for an original romance novel. ${prompt}. Show only an atmospheric setting or fully clothed adults in an everyday scene. No nudity or sexual activity. Convincing light and clothing, no text, lettering, logos, watermark or book cover. Distinct composition.`,
     n: 1, size: "1024x1536", quality: "medium", output_format: "jpeg", output_compression: 88,
   });
   const base64 = result.data?.[0]?.b64_json;
@@ -47,6 +47,16 @@ async function artwork(openai: OpenAI, userId: string, storyId: string, prompt: 
   const { error } = await db.storage.from("social-media").upload(path, Buffer.from(base64, "base64"), { contentType: "image/jpeg", upsert: false });
   if (error) throw new Error(`Could not save the ${label} image: ${error.message}`);
   return db.storage.from("social-media").getPublicUrl(path).data.publicUrl;
+}
+
+async function optionalArtwork(openai: OpenAI, userId: string, storyId: string, prompt: string, label: string) {
+  try {
+    return await artwork(openai, userId, storyId, prompt, label);
+  } catch (error) {
+    // A visual is optional. Keep the completed concept and its place in the set.
+    console.warn("Story visual unavailable", { label, status: error instanceof OpenAI.APIError ? error.status : undefined });
+    return "";
+  }
 }
 
 export async function POST(request: Request) {
@@ -64,7 +74,7 @@ export async function POST(request: Request) {
       if (!requestText) return json({ error: "Tell NovelForge what kind of story you want." }, 400);
       const rejected = list(body.rejected, 100);
       const count = body.count === 1 ? 1 : 3;
-      const result = await modelJson(openai, `Give exactly ${count} distinct, commercially interesting MM romance story concept${count === 1 ? "" : "s"}. Each must have a concise title, a 2-3 sentence synopsis, a short distinction describing its unique engine, and a concrete visualPrompt for an atmospheric image. The concepts must differ from all rejected or already displayed ideas in central situation, relationship dynamic and external conflict, not merely wording or names. Never recycle rejected ideas. Do not force a chapter count, investigation plot or fixed escalation. Return {"ideas":[{"title":"","synopsis":"","distinction":"","visualPrompt":""}]}.`, { request: requestText, rejected });
+      const result = await modelJson(openai, `Give exactly ${count} distinct, commercially interesting MM romance story concept${count === 1 ? "" : "s"}. Each must have a concise title, a 2-3 sentence synopsis, a short distinction describing its unique engine, and a concrete visualPrompt for an atmospheric image of the setting, a story-specific object or fully clothed adult characters. Keep the visualPrompt nonsexual even if the novel is high heat; the story synopsis may still describe its adult romance accurately. The concepts must differ from all rejected or already displayed ideas in central situation, relationship dynamic and external conflict, not merely wording or names. Never recycle rejected ideas. Do not force a chapter count, investigation plot or fixed escalation. Return {"ideas":[{"title":"","synopsis":"","distinction":"","visualPrompt":""}]}.`, { request: requestText, rejected });
       const raw = Array.isArray(result.ideas) ? result.ideas : [];
       if (raw.length !== count) throw new Error("NovelForge did not return the requested story ideas. Try again.");
       const ideas = await Promise.all(raw.map(async (value, index) => {
@@ -72,7 +82,7 @@ export async function POST(request: Request) {
         const title = words(idea.title, 100), synopsis = words(idea.synopsis, 600), distinction = words(idea.distinction, 250);
         if (!title || !synopsis || !distinction) throw new Error("An idea was incomplete. Try another set.");
         return { id: crypto.randomUUID(), title, synopsis, distinction,
-          imageUrl: await artwork(openai, userId, storyId, `${requestText}. ${words(idea.visualPrompt, 700) || synopsis}`, `idea ${index + 1}`) };
+          imageUrl: await optionalArtwork(openai, userId, storyId, words(idea.visualPrompt, 700) || "An atmospheric location or distinctive object from this story, with no people.", `idea ${index + 1}`) };
       }));
       return json({ ideas });
     }
@@ -86,7 +96,7 @@ export async function POST(request: Request) {
         const bible = story.form as { characters?: unknown } | null;
         return list(bible?.characters, 40).map(entry => entry.split(":")[0]);
       })])].slice(0, 500);
-      const direction = `Develop this chosen MM romance in one step, no questionnaire. Return {"relationship":"","subgenre":"","setting":"","pov":"","heatLevel":"","burnPacing":"","tropes":[""],"notes":[""],"characters":[{"name":"","description":"","visualPrompt":""},{"name":"","description":"","visualPrompt":""}],"world":{"label":"","description":"","visualPrompt":""}}. Exactly two distinct adult leads, with different voices, drives and ways of behaving. Believable varied full names, including surnames; avoid reused first names and surnames from prior books. Never default to Blackthorn or Mercer. Real-world places where suitable, plausible fictional places otherwise. Do not preplan chapters or decide the whole plot. Their descriptions and setting become a working Story Bible.`;
+      const direction = `Develop this chosen MM romance in one step, no questionnaire. Return {"relationship":"","subgenre":"","setting":"","pov":"","heatLevel":"","burnPacing":"","tropes":[""],"notes":[""],"characters":[{"name":"","description":"","visualPrompt":""},{"name":"","description":"","visualPrompt":""}],"world":{"label":"","description":"","visualPrompt":""}}. Exactly two distinct adult leads, with different voices, drives and ways of behaving. Believable varied full names, including surnames; avoid reused first names and surnames from prior books. Never default to Blackthorn or Mercer. Real-world places where suitable, plausible fictional places otherwise. Do not preplan chapters or decide the whole plot. Their descriptions and setting become a working Story Bible. Visual prompts describe a fully clothed adult character or an atmospheric setting, never sexual activity; the Bible can retain the author's requested heat.`;
       let result = await modelJson(openai, direction, { title, synopsis, authorRequest: words(body.request), priorNames });
       const taken = new Set(priorNames.map(name => name.toLowerCase().trim()));
       const takenFirst = new Set(priorNames.map(name => name.toLowerCase().trim().split(/\s+/)[0]));
@@ -106,7 +116,7 @@ export async function POST(request: Request) {
       const assets = await Promise.all(candidates.map(async (value, index) => {
         const label = words(value.name || value.label, 100), description = words(value.description, 900);
         if (!label || !description) throw new Error("The visual setup was incomplete. Try again.");
-        return { id: crypto.randomUUID(), label, description, imageUrl: await artwork(openai, userId, storyId, `${title}. ${synopsis}. ${words(value.visualPrompt, 800) || description}`, index === 2 ? "world" : "character") };
+        return { id: crypto.randomUUID(), label, description, imageUrl: await optionalArtwork(openai, userId, storyId, words(value.visualPrompt, 800) || (index === 2 ? "Atmospheric view of a story setting with distinctive architecture and light." : "Portrait of an adult fictional character in everyday clothing, with a contextual background."), index === 2 ? "world" : "character") };
       }));
       const characters = assets.slice(0, 2).map(asset => `${asset.label}: ${asset.description}`);
       const bible = { premise: synopsis, relationship: words(result.relationship, 500), subgenre: words(result.subgenre, 100), setting: words(result.setting, 500) || assets[2].description,
@@ -125,6 +135,8 @@ export async function POST(request: Request) {
     }
     return json({ error: "Unknown guided-story action." }, 400);
   } catch (error) {
-    return json({ error: error instanceof Error ? error.message : "Story creation failed." }, 500);
+    const message = error instanceof Error ? error.message : "Story creation failed.";
+    const safetyRejection = /safety_violations|rejected by the safety system|content_policy_violation/i.test(message);
+    return json({ error: safetyRejection ? "The provider declined this request. Your saved ideas are unchanged; try another direction." : message }, safetyRejection ? 422 : 500);
   }
 }

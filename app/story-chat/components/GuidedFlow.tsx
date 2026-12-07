@@ -31,7 +31,7 @@ export default function GuidedFlow({ flow, busy, hasChapters, blocked, hasApprov
     {flow.stage === "ideas" ? <>
       <div><h2 className="text-lg font-semibold">Choose a story to explore</h2><p className="text-sm text-neutral-400">Bin any idea that misses the mark, or ask for three new ones.</p></div>
       <div className="grid gap-4 sm:grid-cols-3">{flow.ideas.map(idea => <article key={idea.id} className="overflow-hidden rounded-xl border border-white/10 bg-neutral-950">
-        <img src={idea.imageUrl} alt={`Mood for ${idea.title}`} className="h-44 w-full object-cover" />
+        {idea.imageUrl ? <img src={idea.imageUrl} alt={`Mood for ${idea.title}`} className="h-44 w-full object-cover" /> : <div className="flex h-44 items-end bg-gradient-to-br from-fuchsia-950 via-slate-900 to-amber-950 p-4 text-sm text-neutral-200">Visual unavailable. You can still choose this story.</div>}
         <div className="space-y-3 p-3"><h3 className="font-semibold">{idea.title}</h3><p className="text-sm leading-6 text-neutral-300">{idea.synopsis}</p>
           <div className="flex flex-wrap gap-2"><button className={button} disabled={busy} onClick={() => onSelectIdea(idea.id)}>Choose this</button><button className="rounded-xl px-2 py-2 text-sm text-neutral-400 hover:text-white" disabled={busy} onClick={() => onRejectIdea(idea.id)}>Bin it</button></div>
         </div>
@@ -41,8 +41,8 @@ export default function GuidedFlow({ flow, busy, hasChapters, blocked, hasApprov
       <div className="flex flex-wrap items-center gap-3 text-sm text-neutral-400">{seriesTitle ? <span>Series: {seriesTitle}</span> : <button className="text-pink-300 underline" disabled={busy} onClick={onMakeSeries}>Make this a series</button>}<span>You can choose this later too.</span></div>
       {!hasChapters && <><div><h2 className="text-lg font-semibold">Your story is ready to start</h2><p className="text-sm text-neutral-400">These details are a starting point. You can change them in chat as you go.</p></div>
         <div className="grid gap-4 sm:grid-cols-3">{flow.assets?.map(asset => <article key={asset.id} className="overflow-hidden rounded-xl border border-white/10 bg-neutral-950">
-          <a href={asset.imageUrl} target="_blank" rel="noreferrer" title={`Open ${asset.label} image for download`}><img src={asset.imageUrl} alt={asset.label} className="h-44 w-full object-cover" /></a>
-          <div className="space-y-2 p-3"><h3 className="font-semibold">{asset.label}</h3><p className="text-sm leading-6 text-neutral-300">{asset.description}</p><a className="text-sm text-pink-300 underline" href={asset.imageUrl} download target="_blank" rel="noreferrer">Open or download image</a></div>
+          {asset.imageUrl ? <a href={asset.imageUrl} target="_blank" rel="noreferrer" title={`Open ${asset.label} image for download`}><img src={asset.imageUrl} alt={asset.label} className="h-44 w-full object-cover" /></a> : <div className="flex h-44 items-end bg-gradient-to-br from-fuchsia-950 via-slate-900 to-amber-950 p-4 text-sm text-neutral-200">Visual unavailable. The character and world details are saved.</div>}
+          <div className="space-y-2 p-3"><h3 className="font-semibold">{asset.label}</h3><p className="text-sm leading-6 text-neutral-300">{asset.description}</p>{asset.imageUrl && <a className="text-sm text-pink-300 underline" href={asset.imageUrl} download target="_blank" rel="noreferrer">Open or download image</a>}</div>
         </article>)}</div>
         <button className={button} disabled={busy || blocked} onClick={onWriteFirst}>Write chapter one</button>
       </>}
