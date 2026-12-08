@@ -140,14 +140,12 @@ function buildInlineRuns(text: string): TextRun[] {
     }
 
     const token = match[0];
-    const isBold = token.startsWith("**");
-    const markerLength = isBold ? 2 : 1;
+    const markerLength = token.startsWith("**") ? 2 : 1;
 
     runs.push(
       new TextRun({
         text: token.slice(markerLength, -markerLength),
-        bold: isBold,
-        italics: !isBold,
+        italics: true,
         color: "000000",
         size: 24,
         font: "Garamond",

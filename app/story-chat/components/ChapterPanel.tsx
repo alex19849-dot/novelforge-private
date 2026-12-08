@@ -77,14 +77,13 @@ function renderInlineFormatting(text: string): ReactNode[] {
   for (const match of text.matchAll(INLINE_FORMAT_PATTERN)) {
     const index = match.index;
     const token = match[0];
-    const isBold = token.startsWith("**");
-    const marker = isBold ? "**" : token[0];
+    const marker = token.startsWith("**") ? "**" : token[0];
     const inner = token.slice(marker.length, -marker.length);
     if (!inner.trim() || inner !== inner.trim() || (index > 0 && text[index - 1] === "\\")) continue;
     if (index > previousIndex) parts.push(text.slice(previousIndex, index));
     // Keep the markers in the DOM so reader selections retain exact source offsets.
     const content = <><span hidden aria-hidden="true">{marker}</span>{inner}<span hidden aria-hidden="true">{marker}</span></>;
-    parts.push(isBold ? <strong key={index}>{content}</strong> : <em key={index}>{content}</em>);
+    parts.push(<em key={index}>{content}</em>);
     previousIndex = index + token.length;
   }
   if (previousIndex < text.length) parts.push(text.slice(previousIndex));

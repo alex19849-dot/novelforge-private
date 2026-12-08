@@ -86,7 +86,7 @@ function checkStyle(prompt) {
   assert.equal(response.status, 200);
   checkStyle(calls.at(-1).messages[1].content);
 
-  const chapterContent = 'I pick up my phone.\n\nJESSE:   Are you coming home?\n\nKAINON: Yes, give me ten minutes.\n\n“See you soon,” I tell him.\n\nI pause—then send another message.\n\n*I should tell him.* He waits. **Now.**\n\nHe checks his phone.\nDAN: On my way.\nNick: Don’t be late.';
+  const chapterContent = 'I pick up my phone.\n\nJESSE:   Are you coming home?\n\nKAINON: Yes, give me ten minutes.\n\n“See you soon,” I tell him.\n\nI pause—then send another message.\n\n*I should tell him.* He waits. **Now.**\n\n**Shared asset under review. Local instance isolated. You may exit Halo at any time.**\n\nHe checks his phone.\nDAN: On my way.\nNick: Don’t be late.';
   const Panel = load('app/story-chat/components/ChapterPanel.tsx').default;
   const html = renderToStaticMarkup(React.createElement(Panel, {
     storyId: 'test', storyTitle: 'Test', chapters: [{ id: 'one', number: 1, kind: 'chapter', title: 'Chapter 1', povCharacter: 'Sam', content: chapterContent }], readerOpen: true,
@@ -101,8 +101,12 @@ function checkStyle(prompt) {
   const thought = paragraphs.find(p => p.textContent.startsWith('*I should tell him.*'));
   assert(thought, 'The inner thought is present in the reader');
   assert.equal(thought.querySelector('em').childNodes[1].textContent, 'I should tell him.');
-  assert.equal(thought.querySelector('strong').childNodes[1].textContent, 'Now.');
+  assert.equal(thought.querySelectorAll('em')[1].childNodes[1].textContent, 'Now.');
+  assert.equal(thought.querySelectorAll('strong').length, 0, 'Double asterisks do not make narration bold');
   assert.equal(thought.querySelectorAll('[hidden]').length, 4, 'Formatting markers are visually hidden');
+  const notice = paragraphs.find(p => p.textContent.startsWith('**Shared asset under review.'));
+  assert.equal(notice.querySelector('em').childNodes[1].textContent, 'Shared asset under review. Local instance isolated. You may exit Halo at any time.');
+  assert.equal(notice.querySelectorAll('strong').length, 0, 'An in-world system notice is italic rather than bold');
   const exchange = paragraphs.find(p => p.textContent.startsWith('He checks his phone.'));
   assert.deepEqual([...exchange.querySelectorAll('strong')].map(node => node.textContent), ['DAN:', 'Nick:'], 'Each text line keeps its sender in bold');
   assert.deepEqual([...exchange.querySelectorAll('em')].map(node => node.textContent), ['On my way.', 'Don’t be late.'], 'Each message body is italic');
@@ -133,6 +137,9 @@ function checkStyle(prompt) {
   const body = runs.find(r => r.textContent === 'Are you coming home?');
   const exportedThought = runs.find(r => r.textContent === 'I should tell him.');
   assert(exportedThought?.getElementsByTagNameNS(ns, 'i').length, 'Word export also italicizes the thought');
+  const exportedNotice = runs.find(r => r.textContent.startsWith('Shared asset under review.'));
+  assert(exportedNotice?.getElementsByTagNameNS(ns, 'i').length, 'Word export italicizes a double-asterisk notice');
+  assert.equal(exportedNotice.getElementsByTagNameNS(ns, 'b').length, 0, 'Word export does not bold that notice');
   assert(sender.getElementsByTagNameNS(ns, 'b').length);
   assert(body.getElementsByTagNameNS(ns, 'i').length);
   assert.equal(sender.parentNode.textContent, 'JESSE:   Are you coming home?');
