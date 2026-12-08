@@ -22,10 +22,14 @@ assert.match(fixed, /PAIGE: Out of clinical early/);
 assert.match(fixed, /\n\nJAVI: Yes/);
 assert.match(fixed, /\*\*Shared asset under review\.\*\*/);
 assert.match(fixed, /\*inner thought\*/);
-assert.throws(() => applyTextMessageRepairs(chapter, candidates, [
+const partiallyFixed = applyTextMessageRepairs(chapter, candidates, [
   { index: 1, replacement: 'PAIGE: Coming by for my keys.' },
-  { index: 2, replacement: candidates[1].paragraph },
+  { index: 2, replacement: 'I touch my pocket.\nJAVI: Yes. Come through the lobby door.' },
   { index: 4, replacement: candidates[2].paragraph },
-]), /changed the words/);
+]);
+assert.match(partiallyFixed, /\*Out of clinical early\. Coming by for my keys\.\*/);
+assert.match(partiallyFixed, /\nJAVI: Yes\. Come through the lobby door\./);
+assert.match(partiallyFixed, /\*One guy does\.\*/);
+assert.equal(applyTextMessageRepairs(chapter, candidates, null), chapter);
 assert.equal(applyTextMessageRepairs(chapter, candidates, candidates.map(c => ({ index: c.index, replacement: c.paragraph }))), chapter);
 console.log('Text message formatting checks passed.');

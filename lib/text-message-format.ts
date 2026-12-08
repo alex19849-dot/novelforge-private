@@ -25,25 +25,21 @@ function words(text: string): string[] {
 
 export function applyTextMessageRepairs(text: string, candidates: MessageCandidate[], repairs: MessageRepair[]): string {
   const parts = text.split(/(\r?\n[ \t]*\r?\n)/);
-  if (repairs.length !== candidates.length || new Set(repairs.map(r => r.index)).size !== repairs.length) {
-    throw new Error('The text-message check returned an incomplete set of paragraphs.');
-  }
+  if (!Array.isArray(repairs)) return text;
   const allowed = new Map(candidates.map(c => [c.index, c.paragraph]));
-  for (const { index, replacement } of repairs) {
+  const seen = new Set<number>();
+  for (const repair of repairs) {
+    if (!repair || typeof repair !== 'object') continue;
+    const { index, replacement } = repair;
     const original = allowed.get(index);
-    if (original === undefined || typeof replacement !== 'string' || !replacement.trim()) {
-      throw new Error('The text-message check returned an invalid paragraph.');
-    }
+    if (original === undefined || seen.has(index) || typeof replacement !== 'string' || !replacement.trim()) continue;
+    seen.add(index);
     if (replacement === original) continue;
-    const labels = [...replacement.matchAll(/(?:^|\n\n)([A-Z][A-Z .'-]{0,30}):\s/g)].map(m => m[1]);
-    if (!labels.length || /\*[^*\n]+\*/.test(replacement)) {
-      throw new Error('A repaired text message still lacks a sender or contains italic markup.');
-    }
+    const labels = [...replacement.matchAll(/(?:^|\n)([A-Z][A-Z .'-]{0,30}):\s/g)].map(m => m[1]);
+    if (!labels.length) continue;
     const originalWords = words(original.replace(/\*/g, ''));
-    const repairedWords = words(replacement.replace(/(?:^|\n\n)[A-Z][A-Z .'-]{0,30}:\s/g, '\n\n'));
-    if (JSON.stringify(originalWords) !== JSON.stringify(repairedWords)) {
-      throw new Error('The text-message check changed the words of the prose.');
-    }
+    const repairedWords = words(replacement.replace(/(?:^|\n)[A-Z][A-Z .'-]{0,30}:\s/g, '\n'));
+    if (JSON.stringify(originalWords) !== JSON.stringify(repairedWords)) continue;
     parts[index * 2] = replacement;
   }
   return parts.join('');

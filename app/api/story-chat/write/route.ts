@@ -31,7 +31,8 @@ const openrouter = new OpenAI({
 async function formatSectionTextMessages(section: string, pov: string, storyBible: unknown): Promise<string> {
   const candidates = textMessageCandidates(section);
   if (!candidates.length) return section;
-  const response = await openai.responses.create({
+  try {
+    const response = await openai.responses.create({
     model: 'gpt-5.4-mini-2026-03-17',
     reasoning: { effort: 'none' },
     store: false,
@@ -47,13 +48,12 @@ async function formatSectionTextMessages(section: string, pov: string, storyBibl
       required: ['repairs'],
     } } },
   });
-  if (response.status !== 'completed' || !response.output_text) {
-    throw new Error('The text-message formatting check did not finish. Your chapter draft is preserved.');
-  }
-  try {
+    if (response.status !== 'completed' || !response.output_text) return section;
     return applyTextMessageRepairs(section, candidates, JSON.parse(response.output_text).repairs);
-  } catch {
-    throw new Error('The text-message formatting check could not safely preserve the prose. Your chapter draft is preserved.');
+  } catch (error) {
+    // Formatting is supplementary. An unavailable or unsafe suggestion must not discard completed prose.
+    console.warn('Text-message formatting skipped:', error instanceof Error ? error.message : 'unknown error');
+    return section;
   }
 }
 
