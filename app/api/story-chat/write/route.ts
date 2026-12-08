@@ -4,6 +4,7 @@ import { routedSpecialistBeats } from "../../../../lib/specialist-routing";
 import { selectedProseWriter, proseCostEstimate, PROSE_BALANCE_INSTRUCTION, TEXT_MESSAGE_INSTRUCTION, DIRECT_THOUGHT_INSTRUCTION, REPETITION_STYLE_INSTRUCTION, AION_SENTENCE_RHYTHM_INSTRUCTION } from "../../../../lib/prose-writer";
 import { narrativeContext, CONTINUITY_CONSISTENCY_INSTRUCTION } from "../../../../lib/narrative-memory";
 import { priorProseContext, PROSE_HISTORY_LIMIT } from "../../../../lib/prose-history";
+import { textMessageCandidates, applyTextMessageRepairs } from "../../../../lib/text-message-format";
 
 import { NextResponse } from "next/server";
 
@@ -26,6 +27,35 @@ const openrouter = new OpenAI({
   maxRetries: 0,
   timeout: 240_000,
 });
+
+async function formatSectionTextMessages(section: string, pov: string, storyBible: unknown): Promise<string> {
+  const candidates = textMessageCandidates(section);
+  if (!candidates.length) return section;
+  const response = await openai.responses.create({
+    model: 'gpt-5.4-mini-2026-03-17',
+    reasoning: { effort: 'none' },
+    store: false,
+    max_output_tokens: Math.min(6000, 700 + candidates.length * 500),
+    input: [
+      { role: 'system', content: 'You check formatting of displayed phone texts in a novel. Return one replacement for EVERY candidate index. If it is an inner thought, spoken line, app notice, or otherwise not a person-to-person text, return its paragraph exactly unchanged. For actual text messages, move each message onto its own line as UPPERCASE SENDER: message, with the correct established sender. Remove italic asterisks from those messages. You may move attribution such as "I send" before the message, but preserve every original word exactly once, its meaning, and its order where possible. Keep any non-message emphasis untouched. Do not add scenes or rewrite prose.' },
+      { role: 'user', content: JSON.stringify({ pov, storyBible: JSON.stringify(storyBible ?? {}).slice(0, 3200), candidates }) },
+    ],
+    text: { format: { type: 'json_schema', name: 'text_message_format', strict: true, schema: {
+      type: 'object', additionalProperties: false,
+      properties: { repairs: { type: 'array', items: { type: 'object', additionalProperties: false,
+        properties: { index: { type: 'integer' }, replacement: { type: 'string' } }, required: ['index', 'replacement'] } } },
+      required: ['repairs'],
+    } } },
+  });
+  if (response.status !== 'completed' || !response.output_text) {
+    throw new Error('The text-message formatting check did not finish. Your chapter draft is preserved.');
+  }
+  try {
+    return applyTextMessageRepairs(section, candidates, JSON.parse(response.output_text).repairs);
+  } catch {
+    throw new Error('The text-message formatting check could not safely preserve the prose. Your chapter draft is preserved.');
+  }
+}
 
 type SectionAction = "start" | "continue" | "rewrite";
 
@@ -451,7 +481,11 @@ async function writeSpecialistScene(input: {
 
     const raw = choice?.message?.content?.trim() ?? "";
     validateProseResponse(raw, "Aion");
-    const prose = input.continuation ? extractCompletedSection(raw, "", input.povCharacter) : raw;
+    const prose = await formatSectionTextMessages(
+      input.continuation ? extractCompletedSection(raw, "", input.povCharacter) : raw,
+      input.povCharacter,
+      input.storyBible,
+    );
     validateSpecialistScene(prose, input.continuation);
     if (input.continuation) {
       validateSection(prose, 0);
@@ -1463,12 +1497,12 @@ export async function POST(request: Request) {
         }
         validateProseResponse(raw, writer.label);
 
-        const section = extractCompletedSection(
+        const section = await formatSectionTextMessages(extractCompletedSection(
           raw,
           chapterTitle,
           povCharacter,
           response.status === "completed",
-        );
+        ), povCharacter, body.storyBible);
         if (!specialistScenes.length) {
           validateSection(section, action === "continue" ? 0 : 120);
           if (action === "continue") validateContinuationBoundary(chapterDraft, section);
