@@ -10,7 +10,7 @@ import { routedSpecialistBeats } from "../../../lib/specialist-routing";
 import { requestStyleContext } from "../../../lib/author-style-server";
 import { getStoryStateBeforeChapter as historicalStoryState } from "../../story-chat/generation";
 import { narrativeContext, type MemoryQuery } from "../../../lib/narrative-memory";
-import { assertChapterPlanSchema, createAionChapterPlan } from "../../../lib/aion-chapter-planner";
+import { assertChapterPlanSchema, createAionChapterPlan, normalizeAionBeatOrder } from "../../../lib/aion-chapter-planner";
 
 import { NextResponse } from "next/server";
 
@@ -3356,7 +3356,8 @@ Use this draft only to answer the user's question. Never rewrite, continue, repa
       }
 
       try {
-        const rawOutput = JSON.parse(outputText) as unknown;
+        const providerOutput = JSON.parse(outputText) as unknown;
+        const rawOutput = usesCompactChapterPlan ? normalizeAionBeatOrder(providerOutput) : providerOutput;
 
         if (usesCompactChapterPlan) {
           assertChapterPlanSchema(rawOutput, directSectionBriefSchema);

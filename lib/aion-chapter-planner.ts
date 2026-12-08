@@ -41,6 +41,28 @@ export function assertChapterPlanSchema(value: unknown, schema: JsonSchema, path
   }
 }
 
+// Beat order is the array order. The chapter writer already numbers the beats
+// this way, so a malformed numeric label from JSON mode need not discard the plan.
+export function normalizeAionBeatOrder(value: unknown): unknown {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  const plan = value as Record<string, unknown>;
+  const brief = plan.sectionBrief;
+  if (brief === null || typeof brief !== "object" || Array.isArray(brief)) return value;
+  const beats = (brief as Record<string, unknown>).requiredBeats;
+  if (!Array.isArray(beats)) return value;
+  return {
+    ...plan,
+    sectionBrief: {
+      ...brief,
+      requiredBeats: beats.map((beat, index) =>
+        beat !== null && typeof beat === "object" && !Array.isArray(beat)
+          ? { ...beat, order: index + 1 }
+          : beat,
+      ),
+    },
+  };
+}
+
 export async function createAionChapterPlan(input: {
   messages: Array<{ role: string; content: string }>;
   schema: JsonSchema;
