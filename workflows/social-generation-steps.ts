@@ -1,3 +1,4 @@
+import {SafeSocialRetry} from '../lib/social-recovery';
 import {ARTWORK_ASSET_POLICY_VERSION,assertVerifiedArtwork} from '../lib/social-asset-policy';
 import OpenAI from 'openai';
 import { FatalError, getWorkflowMetadata } from '../lib/background-context';
@@ -82,7 +83,7 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
     // Reuse a completed feed/portrait asset when another platform still needs it.
     const {data:existing,error}=await db.from('social_posts').select('*').eq('user_id',job.user_id).eq('campaign_id',first.campaign_id).neq('status','cancelled').not('media_path','is',null);
     if(error) throw new FatalError('Existing artwork could not be checked.');
-    const match=(existing as CalendarPost[]).find(p=>p.content_metadata?.artwork_asset_policy===ARTWORK_ASSET_POLICY_VERSION&&p.book_slug===first.book_slug&&p.media_type===((first.platform==='tiktok'||first.platform==='youtube')?'video':first.planned_media_type)&&p.creative_brief===first.creative_brief&&((p.platform==='tiktok'||p.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube')));
+    const match=(existing as CalendarPost[]).find(p=>p.content_metadata?.artwork_asset_policy===ARTWORK_ASSET_POLICY_VERSION&&p.book_slug===first.book_slug&&p.media_type===first.planned_media_type&&p.creative_brief===first.creative_brief&&((p.platform==='tiktok'||p.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube')));
     if(match) { await attachMedia(job,task,match.media_path!,match.quality_notes??'',match.media_type!); return null; }
     const book=first.book_slug?job.config.books.find(b=>b.slug===first.book_slug)!:generalReaderBook();
     request={model:'gpt-6-astra',background:true,store:true,reasoning:{effort:'low'},max_output_tokens:1000,
@@ -107,7 +108,7 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
         .is('response_id',null).eq('result',JSON.stringify({...task.result,submission_started:true}))
         .select('id').maybeSingle();
       if(releaseError||!released) throw new FatalError('The rejected request could not be safely reset. No duplicate request was sent.');
-      throw new Error('The AI is busy. Retrying shortly.');
+      throw new SafeSocialRetry('The AI rate limited the request. Retrying safely.');
     }
     throw new FatalError(error instanceof OpenAI.APIError&&error.status===401?'The AI API key needs attention.':error instanceof OpenAI.APIError&&error.status===400?'The AI rejected this request. Check the brief or model configuration.':'The AI request could not be confirmed. It was not automatically submitted again to avoid duplicate charges.');
   }
@@ -131,11 +132,11 @@ async function attachMedia(job:Job,task:Task,path:string,notes:string,mediaType?
   for(const post of task.request.posts!) {
     // Optimistic version checks protect edits, approvals and reschedules made while AI runs.
     const {data,error}=await db.from('social_posts').update({media_path:path,media_type:mediaType??post.planned_media_type,planned_media_type:mediaType??post.planned_media_type,quality_notes:notes,content_metadata:{...post.content_metadata,artwork_asset_policy:ARTWORK_ASSET_POLICY_VERSION}}).eq('id',post.id).eq('user_id',job.user_id).eq('version',post.version).eq('status','draft').is('media_path',null).select('id');
-    if(error) throw new Error('Generated artwork could not be attached.');
+    if(error) throw new SafeSocialRetry('Generated artwork could not be attached.');
     saved+=data.length;
   }
   const {error}=await db.from('social_generation_tasks').update({status:'completed',result:{path,saved,message:saved?'Saved':'The draft changed during generation; the saved artwork was kept without replacing your edits.'}}).eq('id',task.id).eq('user_id',job.user_id);
-  if(error) throw new Error('The saved media progress could not be recorded.');
+  if(error) throw new SafeSocialRetry('The saved media progress could not be recorded.');
   await recordProgress(job);
 }
 export async function persistTask(runId:string,taskId:string,responseId:string) {
@@ -167,8 +168,8 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
         const strategyCopy=strategyCopies?.get(day.dayIndex+':'+platform);
         const book=strategyCopy?strategyCopy.book:legacyBook;
         const postType=strategyCopy?.postType??assignment.postType;
-        const {error}=await db.from('social_posts').insert({campaign_id:campaignId(taskId,day.dayIndex),generation_run_id:runId,user_id:job.user_id,book_slug:book?.slug??'',book_title:book?.title??'',platform,post_type:postType,title:copy.title,caption:copy.caption,hashtags:copy.hashtags,creative_brief:strategyCopy?.brief??day.creativeBrief,content_metadata:strategyCopy?{...strategyCopy.metadata,timing_policy:'balanced_time_trials_v1'}:{},planned_media_type:strategyCopy?(['tiktok','youtube'].includes(platform)?'video':'image'):plannedFormat(postType,platform),scheduled_at:scheduled,status:'draft'});
-        if(error&&error.code!=='23505') throw new Error('Generated drafts could not be saved. Retrying the saved response.');
+        const {error}=await db.from('social_posts').insert({campaign_id:campaignId(taskId,day.dayIndex),generation_run_id:runId,user_id:job.user_id,book_slug:book?.slug??'',book_title:book?.title??'',platform,post_type:postType,title:copy.title,caption:copy.caption,hashtags:copy.hashtags,creative_brief:strategyCopy?.brief??day.creativeBrief,content_metadata:strategyCopy?{...strategyCopy.metadata,timing_policy:'balanced_time_trials_v1'}:{},planned_media_type:platform==='youtube'?'video':'image',scheduled_at:scheduled,status:'draft'});
+        if(error&&error.code!=='23505') throw new SafeSocialRetry('Generated drafts could not be saved. Retrying the saved response.');
       }
     }
     const {error}=await db.from('social_generation_tasks').update({status:'completed'}).eq('id',taskId).eq('user_id',job.user_id);
@@ -193,19 +194,19 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
     }
     try {assertVerifiedArtwork(inspection.qualityCheck);} catch(error){throw new FatalError(error instanceof Error?error.message:'Artwork asset check failed.');}
     if(task.request.asset_mode==='original_cover_overlay') artworkSource=Buffer.from(await compositeOriginalCover(artworkSource,await originalCoverBytes(book.coverUrl),(first.platform==='tiktok'||first.platform==='youtube')));
-    const video=(first.platform==='tiktok'||first.platform==='youtube')||first.planned_media_type==='video';
+    const video=first.planned_media_type==='video';
     const track=video?chooseSocialTrack(first.campaign_id,first.post_type):null;
     const extension=video?'mp4':'jpg';
     const assetTag=createHash('sha256').update(ARTWORK_ASSET_POLICY_VERSION).digest('hex').slice(0,10);
     const file=`${taskId}-assets-${assetTag}${track?`-music-v${MUSIC_VERSION}-${track.id}`:''}.${extension}`;
     const path=`${job.user_id}/calendar/${file}`;
     const {data:files,error:listError}=await db.storage.from('social-media').list(`${job.user_id}/calendar`,{search:file,limit:1});
-    if(listError) throw new Error('Media storage could not be checked.');
+    if(listError) throw new SafeSocialRetry('Media storage could not be checked.');
     if(!files.some(f=>f.name===file)) {
       const media=await renderSocialMedia(artworkSource,(first.platform==='tiktok'||first.platform==='youtube'),video,task.request.asset_mode==='original_cover_overlay'?'contain':'cover',track?await socialTrackAudio(track):undefined);
       if(media.length>50*1024*1024) throw new FatalError('This media exceeds the 50 MB storage limit.');
       const {error}=await db.storage.from('social-media').upload(path,media,{contentType:extension==='mp4'?'video/mp4':'image/jpeg',upsert:false});
-      if(error&&error.statusCode!=='409') throw new Error('The generated media could not be uploaded. Retrying the same saved image.');
+      if(error&&error.statusCode!=='409') throw new SafeSocialRetry('The generated media could not be uploaded. Retrying the same saved image.');
     }
     const notes=inspection.qualityCheck.decision==='review'?inspection.qualityCheck.summary:'';
     await attachMedia(job,task,path,notes,video?'video':'image');
