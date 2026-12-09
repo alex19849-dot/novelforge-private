@@ -8,7 +8,7 @@ import StudioSceneCreator from "./StudioSceneCreator";
 import type { StudioBook } from "../../lib/social-creative-directions";
 import type { StudioView } from "../../lib/social-workspace";
 export default function SocialStudioPage() {
-  const [format, setFormat] = useState<"slides" | "poster">("slides");
+  const [format, setFormat] = useState<"campaign" | "slides" | "poster">("campaign");
   const [view, setView] = useState<StudioView>("overview"),
     [books, setBooks] = useState<StudioBook[]>([]),
     [error, setError] = useState(""),
@@ -68,6 +68,7 @@ export default function SocialStudioPage() {
       </header>
       <StudioNav view={view} onChange={setView} />
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+        {view === "create" && <div className="mb-5"><h2 className="mb-3 text-2xl font-semibold">Create content</h2><div className="grid grid-cols-3 gap-2" role="group" aria-label="Creation type">{(["campaign","poster","slides"] as const).map(mode=><button key={mode} type="button" aria-pressed={format===mode} onClick={()=>setFormat(mode)} className={`rounded-xl border px-2 py-3 text-sm font-semibold ${format===mode?"bg-rose-200 text-neutral-950":"border-white/15 text-neutral-300"}`}>{mode==="campaign"?"Daily campaign":mode==="poster"?"Book poster":"Scene slides"}</button>)}</div></div>}
         <SocialCalendar
           books={books}
           seed={null}
@@ -75,31 +76,9 @@ export default function SocialStudioPage() {
           view={view}
           onNavigate={setView}
           refreshKey={refresh}
+          showCampaign={format === "campaign"}
         />
-        <div hidden={view !== "create"}>
-          <h2 className="mb-3 font-serif text-2xl text-fuchsia-50">Create individual posts</h2>
-          <div
-            role="group"
-            aria-label="Content format"
-            className="mb-6 flex flex-wrap gap-3"
-          >
-            {(
-              [
-                ["slides", "Scene slides"],
-                ["poster", "Book poster"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={format === id}
-                onClick={() => setFormat(id)}
-                className={`rounded-xl border px-5 py-3 text-sm font-semibold ${format === id ? "border-rose-200 bg-rose-200 text-neutral-950" : "border-white/20 text-neutral-300"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+        <div hidden={view !== "create" || format === "campaign"}>
           {error && (
             <p
               role="alert"
@@ -112,7 +91,7 @@ export default function SocialStudioPage() {
             <p role="status" className="py-12 text-center text-neutral-400">
               Loading your books…
             </p>
-          ) : format === "slides" ? (
+          ) : format === "campaign" ? null : format === "slides" ? (
             <StudioSceneCreator
               books={books}
               onSaved={() => setRefresh((n) => n + 1)}

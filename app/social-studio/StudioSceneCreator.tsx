@@ -287,11 +287,11 @@ export default function StudioSceneCreator({
         </p>
       </div>
       {!selectedBook ? (
-        <div aria-label="Choose your book by its cover" className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div aria-label="Choose your book by its cover" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {books.map(item => (
             <button key={item.slug} type="button" disabled={!!busy || pending} onClick={() => chooseBook(item.slug)}
               className="group overflow-hidden rounded-2xl border border-white/10 bg-neutral-900/70 text-left hover:border-rose-200/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-200 disabled:opacity-40">
-              <div className="flex h-52 items-center justify-center bg-black/30 p-4">
+              <div className="flex h-40 items-center justify-center bg-black/30 p-4">
                 <img src={item.coverUrl} alt={`${item.title} cover`} loading="lazy" className="h-full max-w-full object-contain shadow-xl" />
               </div>
               <div className="p-4"><h3 className="font-semibold">{item.title}</h3><p className="mt-1 text-sm text-neutral-400">{item.subgenre}</p></div>

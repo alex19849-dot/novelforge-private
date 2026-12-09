@@ -21,11 +21,11 @@ export default function StudioOverview({counts,scheduled,loading,onNavigate}:{
 }) {
   const upcoming=scheduled.filter(post=>post.scheduled_at&&Date.parse(post.scheduled_at)>Date.now()).slice(0,4);
   const nextAction=counts.issues?'issues':counts.drafts?'drafts':'create';
-  const actionLabel=counts.issues?'Check publishing issues':counts.drafts?'Review drafts':'Create a campaign';
+  const actionLabel=counts.issues?'Check publishing issues':counts.drafts?'Review drafts':'Create daily posts';
 
   return <div className="space-y-6">
-    <section className="rounded-[2rem] border border-fuchsia-200/20 bg-gradient-to-br from-[#3d123b] via-[#28122e] to-[#15101e] px-6 py-9 sm:px-10 sm:py-12">
-      <h2 className="font-serif text-4xl font-medium tracking-tight text-fuchsia-50 sm:text-6xl">Your publishing desk</h2>
+    <section className="rounded-[2rem] border border-fuchsia-200/20 bg-gradient-to-br from-[#3d123b] via-[#28122e] to-[#15101e] px-5 py-5 sm:px-8 sm:py-7">
+      <h2 className="font-serif text-3xl font-medium tracking-tight text-fuchsia-50 sm:text-4xl">Social Studio overview</h2>
       <p className="mt-3 max-w-xl text-sm leading-6 text-fuchsia-50/75 sm:text-base">Review the next posts for Marlow Quinn and see what needs your attention.</p>
       <button type="button" onClick={()=>onNavigate?.(nextAction)} disabled={loading} className="mt-6 rounded-xl bg-fuchsia-200 px-5 py-3 text-sm font-bold text-[#240d26] hover:bg-fuchsia-100 disabled:opacity-50">{actionLabel}</button>
     </section>

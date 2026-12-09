@@ -30,7 +30,7 @@ const inputClass = 'mt-1 w-full rounded-xl border border-white/15 bg-neutral-950
 const buttonClass = 'rounded-xl border border-white/15 px-3 py-2 text-sm font-semibold hover:bg-white/10 disabled:opacity-40';
 const editable = (post: CalendarPost) => ['draft', 'approved'].includes(post.status);
 
-export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled',onNavigate,onCounts,demoPosts,refreshKey=0 }: { books: Book[]; seed: CalendarSeed | null; onSeedUsed: () => void;view?:StudioView;onNavigate?:(view:StudioView)=>void;onCounts?:(counts:StudioCounts)=>void;demoPosts?:CalendarPost[];refreshKey?:number }) {
+export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled',onNavigate,onCounts,demoPosts,refreshKey=0,showCampaign=true }: { books: Book[]; seed: CalendarSeed | null; onSeedUsed: () => void;view?:StudioView;onNavigate?:(view:StudioView)=>void;onCounts?:(counts:StudioCounts)=>void;demoPosts?:CalendarPost[];refreshKey?:number;showCampaign?:boolean }) {
   const [publishingEnabled,setPublishingEnabled] = useState(false);
   const [publicationStates,setPublicationStates]=useState<Record<string,string>>({});
   const [posts, setPosts] = useState<CalendarPost[]>(demoPosts??[]);
@@ -371,31 +371,32 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
       {(['scheduled','drafts','issues'] as const).map(tab=><button key={tab} type="button" aria-pressed={view===tab} onClick={()=>{setCalendarDay(null);onNavigate?.(tab);}} className={`${buttonClass} capitalize ${view===tab?'bg-fuchsia-200 text-[#240d26] hover:bg-fuchsia-100':''}`}>{tab} ({counts[tab]})</button>)}
     </div>}
     {view==='settings'&&<div className="space-y-5"><BufferConnection/><details className="rounded-2xl border border-white/10 bg-neutral-900/60 p-5"><summary className="cursor-pointer font-semibold">Content strategy</summary><StrategyPanel books={books} mode="settings"/></details><details className="rounded-2xl border border-white/10 bg-neutral-900/60 p-5"><summary className="cursor-pointer font-semibold">Backing music</summary><p className="mt-3 text-sm leading-6 text-neutral-400">New TikTok and YouTube clips use licensed backing music. Prepare existing silent drafts here.</p><button type="button" disabled={loading||saving||planning||mediaBusy||!musicNeeded} onClick={()=>void startGeneration('music')} className={`${buttonClass} mt-3`}>Prepare music ({musicNeeded})</button></details></div>}
-    {view==='create'&&!demoPosts&&(
+    {view==='create'&&showCampaign&&!demoPosts&&(
       <section aria-labelledby="campaign-heading" className="my-6 space-y-4 rounded-2xl border border-rose-300/20 bg-neutral-900/60 p-5">
-        <h2 id="campaign-heading" className="text-xl font-semibold">Plan a campaign</h2>
-        <p className="text-sm text-neutral-300">Generate platform-specific draft captions and briefs, then render artwork for review.</p>
+        <h2 id="campaign-heading" className="text-xl font-semibold">Create your daily posts</h2>
+        <p className="text-sm text-neutral-300">Choose a date and platforms. Generate drafts first, then artwork. One day is the default.</p>
         <div className="flex flex-wrap gap-4">
           <label className="grid gap-1 text-sm">Start date
             <input type="date" min={start} value={planStart} onChange={event=>setPlanStart(event.target.value)} className="rounded-lg border border-white/20 bg-neutral-950 px-3 py-2" />
           </label>
-          <label className="grid gap-1 text-sm">Campaign length
+          <details className="text-sm"><summary className="cursor-pointer py-2 text-neutral-300">More than one day</summary><label className="grid gap-1 text-sm">Campaign length
             <select value={planDays} onChange={event=>setPlanDays(event.target.value==='30'?30:event.target.value==='7'?7:1)} className="rounded-lg border border-white/20 bg-neutral-950 px-3 py-2">
               <option value={1}>1 day</option>
               <option value={7}>7 days</option>
               <option value={30}>30 days</option>
             </select>
-          </label>
+          </label></details>
         </div>
         <fieldset className="flex flex-wrap gap-3 text-sm">
           <legend className="mb-2 font-medium">Platforms</legend>
-          {SOCIAL_PLATFORMS.map(option=>(
+          {AUTOMATED_PLATFORMS.map(option=>(
             <label key={option} className="flex items-center gap-2 capitalize">
               <input type="checkbox" checked={planPlatforms.includes(option)} onChange={event=>setPlanPlatforms(event.target.checked?[...planPlatforms,option]:planPlatforms.filter(value=>value!==option))} />
               {option}
             </label>
           ))}
         </fieldset>
+        <p className="text-xs text-neutral-400">Instagram is manual: use Book poster or Scene slides.</p>
         <details>
           <summary className="cursor-pointer text-sm font-medium">Choose a featured book</summary>
           <div className="mt-3 flex flex-wrap items-start gap-3">
@@ -408,8 +409,8 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
           </div>
         </details>
         <div className="flex flex-wrap gap-3">
-          <button type="button" disabled={loading||saving||planning||mediaBusy||!planPlatforms.length||!planStart} onClick={()=>void startGeneration('plan')} className="rounded-xl bg-rose-200 px-4 py-2 text-sm font-semibold text-neutral-950 disabled:opacity-40">Generate campaign drafts</button>
-          <button type="button" disabled={loading||saving||planning||mediaBusy||!planStart} onClick={()=>void startGeneration('media')} className={buttonClass}>Render missing artwork</button>
+          <button type="button" disabled={loading||saving||planning||mediaBusy||!planPlatforms.length||!planStart} onClick={()=>void startGeneration('plan')} className="rounded-xl bg-rose-200 px-4 py-2 text-sm font-semibold text-neutral-950 disabled:opacity-40">{planDays===1?"1. Generate daily drafts":`1. Generate ${planDays} days of drafts`}</button>
+          <button type="button" disabled={loading||saving||planning||mediaBusy||!planStart} onClick={()=>void startGeneration('media')} className={buttonClass}>2. Create missing artwork</button>
         </div>
         {job&&(
           <div aria-live="polite" className="flex flex-wrap items-center gap-3 text-sm text-neutral-300">
@@ -418,6 +419,7 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
             {job.status==='generating'&&!job.cancel_requested&&<button type="button" onClick={()=>void pauseGeneration()} className={buttonClass}>Pause generation</button>}
           </div>
         )}
+        <button type="button" onClick={()=>onNavigate?.("drafts")} className="text-sm font-semibold text-rose-200 underline">3. Review drafts ({counts.drafts})</button>
       </section>
     )}
     {listingView&&<>

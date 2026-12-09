@@ -557,11 +557,10 @@ export default function StudioCreator({
             Create something worth stopping for.
           </h2>
           <p className="mt-2 text-sm leading-6 text-neutral-400">
-            Choose a book, generate a fresh prompt, then review the poster and
-            schedule each channel.
+            Choose a book and platforms, create artwork, then review and schedule.
           </p>
         </div>
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {books.map((item) => (
             <button
               key={item.slug}
@@ -569,7 +568,7 @@ export default function StudioCreator({
               type="button"
               className="group overflow-hidden rounded-2xl border border-white/10 bg-neutral-900/70 text-left hover:border-rose-200/40"
             >
-              <div className="flex h-52 items-center justify-center bg-black/30 p-4">
+              <div className="flex h-40 items-center justify-center bg-black/30 p-4">
                 <img
                   src={item.coverUrl}
                   alt={`${item.title} cover`}
@@ -655,7 +654,7 @@ export default function StudioCreator({
             className="rounded-2xl border border-white/10 bg-neutral-900/50 p-3 sm:p-6"
           >
             <summary className="cursor-pointer text-xl font-semibold">
-              2 · Generate your prompt
+              2 · Creative direction
             </summary>
             <p className="mt-2 text-sm leading-6 text-neutral-400">
               Each new direction avoids this book’s recent scenes, layouts,
@@ -746,7 +745,7 @@ export default function StudioCreator({
               className="rounded-2xl border border-white/10 bg-neutral-900/50 p-3 sm:p-6"
             >
               <summary className="cursor-pointer text-xl font-semibold">
-                3 · Generate your poster
+                3 · Create artwork
               </summary>
               <p className="mt-2 text-sm leading-6 text-neutral-400">
                 The real cover is inserted intact. TikTok and YouTube receive a
@@ -782,9 +781,7 @@ export default function StudioCreator({
                 )}
               </div>
               <p className="mt-3 text-xs leading-5 text-neutral-500">
-                Uses your existing AI credits. Nothing is posted until you
-                schedule a platform. Scheduling turns on automatic publishing
-                for approved posts.
+                Uses your existing AI credits. Nothing is posted until approved and automatic publishing is enabled in Settings. Instagram remains manual.
               </p>
             </details>
           )}
