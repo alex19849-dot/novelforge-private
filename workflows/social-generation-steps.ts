@@ -105,6 +105,8 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
     return response.id;
   }
   catch(error) {
+    if(error instanceof FatalError) throw error;
+    console.error('Social provider submission failed',{runId,taskId,provider:job.job_type==='media'&&task.request.posts?.[0]?.platform==='youtube'?'openrouter':'openai',name:error instanceof Error?error.name:'unknown',status:error instanceof OpenAI.APIError?error.status:undefined});
     // Do not blindly resubmit an ambiguous paid request after a network error.
     // Only an explicit 429 is safe to retry before any response was accepted.
     if(error instanceof OpenAI.APIError&&error.status===429) {
