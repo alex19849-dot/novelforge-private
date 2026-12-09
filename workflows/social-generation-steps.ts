@@ -1,9 +1,8 @@
 import {savedMedia,recoveryKey,MEDIA_RECOVERY_VERSION} from '../lib/social-media-recovery';
-import {cinematicStoryPrompt} from '../lib/social-video-story';
-import {createVideoLines,validateVideoLines,VIDEO_OVERLAY_VERSION} from '../lib/social-video-overlays';
+import {validateVideoLines,VIDEO_OVERLAY_VERSION} from '../lib/social-video-overlays';
 import {verifyCinematicVideo,VIDEO_QUALITY_VERSION} from '../lib/social-video-quality';
 import {finishCinematicVideo} from '../lib/social-video-finish';
-import {submitSocialVideo,pollSocialVideo,downloadSocialVideo} from '../lib/social-video-provider';
+import {pollSocialVideo,downloadSocialVideo} from '../lib/social-video-provider';
 import {SafeSocialRetry,paidSubmissionState} from '../lib/social-recovery';
 import {ARTWORK_ASSET_POLICY_VERSION,assertVerifiedArtwork} from '../lib/social-asset-policy';
 import OpenAI from 'openai';
@@ -104,25 +103,10 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
         if(creativeDisposition(score)==='reject')throw new FatalError('Unsupported content: '+score.reason+' No media request sent.');
       }
     }
-    if(first.platform==='youtube'){
-      if(!task.result.video_lines){
-        const book=job.config.books.find(b=>b.slug===first.book_slug);
-        const candidate={title:first.title,caption:first.caption,creativeBrief:first.creative_brief??'',platform:first.platform,postType:first.post_type};
-        const beats=await createVideoLines(ai(),candidate,book);
-        // The overlay writer develops the actual hook; assess the finished video instead of scoring the same draft again.
-        const overlayCheck=await assessCreative(ai(),{...candidate,title:beats[0],creativeBrief:candidate.creativeBrief+' Timed video text: '+beats.join(' | ')},book);
-        if(creativeDisposition(overlayCheck)==='reject')throw new FatalError('Unsupported video wording: '+overlayCheck.reason+' No footage requested.');
-        const updated={...task.result,video_lines:beats};
-        const checkpoint=await db.from('social_generation_tasks').update({result:updated}).eq('id',taskId).eq('user_id',job.user_id).is('response_id',null).eq('result',JSON.stringify(task.result)).select('id').maybeSingle();
-        if(checkpoint.error||!checkpoint.data)throw new FatalError('Video text could not be safely saved. No footage requested.');
-        task.result=updated;
-      }
-      validateVideoLines(task.result.video_lines);
-    }
     // Reuse a completed feed/portrait asset when another platform still needs it.
     const {data:existing,error}=await db.from('social_posts').select('*').eq('user_id',job.user_id).eq('campaign_id',first.campaign_id).neq('status','cancelled').not('media_path','is',null);
     if(error) throw new FatalError('Existing artwork could not be checked.');
-    const match=(existing as CalendarPost[]).find(p=>(first.platform!=='youtube'||(p.content_metadata?.video_overlay_version===VIDEO_OVERLAY_VERSION&&p.content_metadata?.video_quality_version===VIDEO_QUALITY_VERSION))&&(first.platform==='youtube'||p.content_metadata?.artwork_quality_version===ARTWORK_QUALITY_VERSION)&&p.content_metadata?.creative_media_gate===CREATIVE_GATE_VERSION&&p.content_metadata?.artwork_asset_policy===ARTWORK_ASSET_POLICY_VERSION&&p.book_slug===first.book_slug&&p.media_type===first.planned_media_type&&p.creative_brief===first.creative_brief&&((p.platform==='tiktok'||p.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube')));
+    const match=(existing as CalendarPost[]).find(p=>p.content_metadata?.artwork_quality_version===ARTWORK_QUALITY_VERSION&&!p.media_path?.endsWith('-cinematic.mp4')&&p.content_metadata?.creative_media_gate===CREATIVE_GATE_VERSION&&p.content_metadata?.artwork_asset_policy===ARTWORK_ASSET_POLICY_VERSION&&p.book_slug===first.book_slug&&p.media_type===first.planned_media_type&&p.creative_brief===first.creative_brief&&((p.platform==='tiktok'||p.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube')));
     if(match) { await attachMedia(job,task,match.media_path!,match.quality_notes??'',match.media_type!); return null; }
     const book=first.book_slug?job.config.books.find(b=>b.slug===first.book_slug)!:generalReaderBook();
     request={model:'gpt-6-astra',background:true,store:true,reasoning:{effort:'low'},max_output_tokens:1000,
@@ -133,18 +117,13 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
   const guarded=await db.from('social_generation_tasks').update({result:{...task.result,submission_started:true}}).eq('id',taskId).eq('user_id',job.user_id).is('response_id',null).eq('result',JSON.stringify(task.result)).select('id').maybeSingle();
   if(guarded.error||!guarded.data)throw new FatalError('This paid submission was already claimed.');
   try {
-    if(job.job_type==='media'&&task.request.posts?.[0]?.platform==='youtube'){
-      const first=task.request.posts[0];const book=job.config.books.find(b=>b.slug===first.book_slug);
-      const id=await submitSocialVideo(cinematicStoryPrompt(first.creative_brief??'',book,first.post_type));
-      await rememberResponse(runId,taskId,id);return id;
-    }
     const response=await ai().responses.create(request);
     await rememberResponse(runId,taskId,response.id);
     return response.id;
   }
   catch(error) {
     if(error instanceof FatalError) throw error;
-    console.error('Social provider submission failed',{runId,taskId,provider:job.job_type==='media'&&task.request.posts?.[0]?.platform==='youtube'?'openrouter':'openai',name:error instanceof Error?error.name:'unknown',status:error instanceof OpenAI.APIError?error.status:undefined});
+    console.error('Social provider submission failed',{runId,taskId,provider:'openai',name:error instanceof Error?error.name:'unknown',status:error instanceof OpenAI.APIError?error.status:undefined});
     // Do not blindly resubmit an ambiguous paid request after a network error.
     // Only an explicit 429 is safe to retry before any response was accepted.
     if(error instanceof OpenAI.APIError&&error.status===429) {
@@ -252,7 +231,7 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
         const strategyCopy=strategyCopies?.get(day.dayIndex+':'+platform);
         const book=strategyCopy?strategyCopy.book:legacyBook;
         const postType=strategyCopy?.postType??assignment.postType;
-        const {error}=await db.from('social_posts').insert({campaign_id:campaignId(taskId,day.dayIndex),generation_run_id:runId,user_id:job.user_id,book_slug:book?.slug??'',book_title:book?.title??'',platform,post_type:postType,title:copy.title,caption:copy.caption,hashtags:copy.hashtags,creative_brief:strategyCopy?.brief??day.creativeBrief,content_metadata:strategyCopy?{...strategyCopy.metadata,timing_policy:'balanced_time_trials_v1'}:{},planned_media_type:platform==='youtube'?'video':'image',scheduled_at:scheduled,status:'draft'});
+        const {error}=await db.from('social_posts').insert({campaign_id:campaignId(taskId,day.dayIndex),generation_run_id:runId,user_id:job.user_id,book_slug:book?.slug??'',book_title:book?.title??'',platform,post_type:postType,title:copy.title,caption:copy.caption,hashtags:copy.hashtags,creative_brief:strategyCopy?.brief??day.creativeBrief,content_metadata:strategyCopy?{...strategyCopy.metadata,timing_policy:'balanced_time_trials_v1'}:{},planned_media_type:(platform==='youtube'||platform==='tiktok')?'video':'image',scheduled_at:scheduled,status:'draft'});
         if(error&&error.code!=='23505') throw new SafeSocialRetry('Generated drafts could not be saved. Retrying the saved response.');
       }
     }
@@ -290,7 +269,7 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
     const {data:files,error:listError}=await db.storage.from('social-media').list(`${job.user_id}/calendar`,{search:file,limit:1});
     if(listError) throw new SafeSocialRetry('Media storage could not be checked.');
     if(!files.some(f=>f.name===file)) {
-      const media=await savedMedia(recoveryKey(job.user_id,responseId,ARTWORK_QUALITY_VERSION+'-'+MEDIA_RECOVERY_VERSION,extension),async()=>renderSocialMedia(artworkSource,(first.platform==='tiktok'||first.platform==='youtube'),video,'contain',track?await socialTrackAudio(track):undefined),extension==='mp4'?'video/mp4':'image/jpeg');
+      const media=await savedMedia(recoveryKey(job.user_id,responseId,ARTWORK_QUALITY_VERSION+'-'+MEDIA_RECOVERY_VERSION+(video?'-motion15':''),extension),async()=>renderSocialMedia(artworkSource,(first.platform==='tiktok'||first.platform==='youtube'),video,'contain',track?await socialTrackAudio(track):undefined),extension==='mp4'?'video/mp4':'image/jpeg');
       if(!video){
         const coverExpected=Boolean(first.book_slug&&(task.request.asset_mode==='original_cover_overlay'||['book_promotion','new_release'].includes(first.post_type)));
         if(task.result.finished_artwork_quality!==ARTWORK_QUALITY_VERSION){
