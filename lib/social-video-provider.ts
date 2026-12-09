@@ -1,14 +1,19 @@
 import {SafeSocialRetry} from './social-recovery';
 import {FatalError} from './background-context';
 const base='https://openrouter.ai/api/v1/videos';
-export const VIDEO_MODEL='kwaivgi/kling-v3.0-pro';
+export const VIDEO_MODEL='bytedance/seedance-2.0';
 async function request(path:string,init?:RequestInit){
  const key=process.env.OPENROUTER_API_KEY;
  if(!key)throw new FatalError('OpenRouter API key is missing.');
  return fetch(base+path,{...init,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},signal:AbortSignal.timeout(90000),redirect:'error'});
 }
 export async function submitSocialVideo(prompt:string){
- const res=await request('',{method:'POST',body:JSON.stringify({model:VIDEO_MODEL,prompt,aspect_ratio:'9:16',duration:10,generate_audio:false})});
+ const catalog=await request('/models');
+ if(!catalog.ok)throw new FatalError('Video model discovery failed (HTTP '+catalog.status+'). No paid request sent.');
+ const {data}=await catalog.json() as {data:{id:string;supported_aspect_ratios?:string[];supported_durations?:number[];supported_resolutions?:string[]}[]};
+ const model=data.find(m=>m.id===VIDEO_MODEL&&m.supported_aspect_ratios?.includes('9:16')&&m.supported_durations?.includes(10));
+ if(!model)throw new FatalError('Seedance 2.0 vertical 10-second video is unavailable. No paid request sent.');
+ const res=await request('',{method:'POST',body:JSON.stringify({model:model.id,prompt,aspect_ratio:'9:16',duration:10,...(model.supported_resolutions?.includes('720p')?{resolution:'720p'}:{}),generate_audio:false})});
  if(!res.ok){const reason:Record<number,string>={400:'Invalid video parameters',401:'API authentication failed',402:'Insufficient OpenRouter credits',403:'Video access denied',404:'Video model unavailable',429:'Provider rate limit'};throw new FatalError('OpenRouter video: '+(reason[res.status]??'Provider request failed')+' (HTTP '+res.status+'). No automatic resubmission was attempted.');}
  const job=await res.json();
  if(typeof job.id!=='string'||!job.id)throw new FatalError('OpenRouter did not confirm a video job ID.');
