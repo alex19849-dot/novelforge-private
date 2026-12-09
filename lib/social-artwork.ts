@@ -282,14 +282,14 @@ export function posterPrompt(
     "You are creating finished commercial artwork for NovelForge, not a wireframe, dashboard, presentation slide or coded template.",
     outputLabel(outputType),
     (platform === "tiktok" || platform === "youtube")
-      ? "The tool output will be centre-cropped from 2:3 to a final 9:16 short-video poster. Keep every important word, face, cover and call to action inside the central 84 percent of the width. Keep important content away from interface areas near the right and bottom edges. Compose specifically for that final crop."
-      : "The tool output will be centre-cropped from 2:3 to a final 4:5 Facebook or Instagram feed poster. Keep every important word, face, cover and call to action inside the central 83 percent of the height. Compose specifically for that final crop.",
+      ? "Compose a 2:3 master for a final static 9:16 TikTok image. The entire master is fitted without cropping. Keep the short headline and secondary typography inside generous margins and away from the right and bottom interface areas."
+      : "Compose a 2:3 master for a final static 4:5 feed image. The entire master is fitted without cropping. Use generous margins and a clear focal point.",
     "APPROVED MARLOW QUINN VISUAL IDENTITY",
     ROMANCE_STYLE,
     ARTWORK_ASSET_RULES,
     "AUTHOR CONTROL",
     "The author's guidance below is the creative brief. Each generation must be art-directed specifically for that brief and must not reuse a fixed layout.",
-    "Use book-specific environments, objects, photography, texture, typography and lighting in the approved romantic identity. When the brief calls for characters, depict clearly adult men with natural proportions, candid gestures, realistic hands, believable chemistry, and film-still lighting. Alternate with people-free editorial or environmental compositions. Stale briefs must not override the book-led direction. Reject generic paired-prop still lifes and choose readable typography appropriate to the book rather than a mandatory font family.",
+    "Use book-specific environments, objects, photography, texture, typography and lighting in the approved romantic identity. When the brief calls for characters, depict clearly adult men with natural proportions, candid gestures, realistic hands, believable chemistry, and film-still lighting. For book-specific campaigns do not use people-free abstract or environmental compositions. For reader entertainment show a recognizable visual joke or dilemma. Stale briefs must not override the book-led direction. Reject generic paired-prop still lifes and choose readable typography appropriate to the book rather than a mandatory font family.",
     "Do not impose a gothic, sports, office, floral, dark, Kindle, trope-list or any other default style. Do not add a permanent footer, fixed icon row, standard heading position or repeated composition.",
     "Do not introduce irrelevant imagery. Every visible element must support the author's brief, the supplied cover or the verified book facts.",
     book.title?"BOOK-SPECIFIC CONTENT: exact title and author typography, no fabricated quotes.":"GENERAL READER CONTENT: no book attribution or sales footer. The social line is original, not an extract.",
@@ -434,7 +434,7 @@ export async function inspectPoster(
               !["book_promotion", "new_release"].includes(contentType)
                 ? "This is hook or reader-engagement artwork. No cover should be drawn. When absent, score coverFidelity as 100 (not applicable)."
                 : "This campaign uses title-and-author typography with story-led imagery. No generated cover or physical product is allowed. When absent, coverFidelity is 100 (not applicable).",
-              "Mark review when any score is below 70, when text is clipped or too small for a phone, or when anatomy is visibly distorted, romantic interactions look stiff or unnatural, the brief calls for people-free imagery but figures appear, or generic paired-prop still lifes, corporate layouts or unreadable decorative lettering appear. Keep the summary under 240 characters.",
+              "Mark review when any score is below 70, when text is clipped or too small for a phone, when a book-specific concept lacks recognizable romantic character imagery, or when anatomy is visibly distorted, romantic interactions look stiff or unnatural, the brief calls for people-free imagery but figures appear, or generic paired-prop still lifes, corporate layouts or unreadable decorative lettering appear. Keep the summary under 240 characters.",
               "Also write the finished social post that accompanies this artwork. Create an engaging hook title and natural caption with relevant hashtags. For general reader entertainment, do not add a book sales call to action.",
               "Create a motion map for animating this exact finished poster without redrawing it. All coordinates must be normalized from 0 to 1 and describe top-left x, top-left y, width and height on the finished poster.",
               "Mark the main book-specific photographic object or scene as the hero region, or the genuine cover only if one is actually present. Mark the visible promotional hook, each separate trope treatment, the main CTA, website and any visually useful detail as separate regions only when actually visible.",
