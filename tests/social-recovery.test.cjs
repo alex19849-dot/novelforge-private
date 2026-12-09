@@ -48,3 +48,11 @@ test('verbatim quotation with wrong chapter label is recovered from actual manus
 test('fabricated quotation removed from caption as well as metadata',()=>{const p={caption:'“Invented dialogue.” Discover the romance.',excerpt:'Invented dialogue.',excerptChapterId:'c'};reconcileExcerpt(p,samples,true);assert.equal(p.caption,'Discover the romance.');assert.equal(p.excerpt,'');assert.equal(p.excerptChapterId,'');});
 test('missing excerpt source does not force a fabricated quote',()=>{const p={caption:'A rivalry with unexpected stakes.',excerpt:'Imaginary passage',excerptChapterId:'none'};reconcileExcerpt(p,undefined,true);assert.equal(p.caption,'A rivalry with unexpected stakes.');assert.equal(p.excerpt,'');});
 test('actual quotation not allowed in reader engagement is removed',()=>{const p={caption:samples[0].text+' Which trope wins?',excerpt:samples[0].text,excerptChapterId:'c'};reconcileExcerpt(p,samples,false);assert.equal(p.caption,'Which trope wins?');assert.equal(p.excerpt,'');});
+
+// Test the actual editorial disposition without a paid AI call.
+const gateSource=fs.readFileSync(path.resolve(__dirname,'../lib/social-creative-gate.ts'),'utf8').replace(/import \{ENGAGEMENT_STANDARD\} from '[^']+';/,'const ENGAGEMENT_STANDARD="reader";');
+const gateCode=stripTypeScriptTypes(gateSource).replace(/export /g,'');
+const disposition=new Function(gateCode+'\nreturn creativeDisposition;')();
+test('grounded concept with a weak hook remains a draft, not a failed run',()=>assert.equal(disposition({hook:6,copy:9,visual:8,grounded:true,reason:'generic hook'}),'draft'));
+test('fabricated claim never becomes a valid draft',()=>assert.equal(disposition({hook:10,copy:10,visual:10,grounded:false,reason:'invented'}),'reject'));
+test('strong grounded concept passes',()=>assert.equal(disposition({hook:9,copy:8,visual:9,grounded:true,reason:''}),'ready'));

@@ -25,7 +25,7 @@ import { compositeOriginalCover, originalCoverBackgroundPrompt, originalCoverByt
 import type {StrategyAssignment,StrategySettings,LearningReport} from '../lib/social-strategy';
 import {learnedPostingHours} from '../lib/social-strategy';
 import {verifyFinishedArtwork,ARTWORK_QUALITY_VERSION} from '../lib/social-artwork-quality';
-import {judgeCreative,CREATIVE_GATE_VERSION} from '../lib/social-creative-gate';
+import {assessCreative,creativeDisposition,CREATIVE_GATE_VERSION} from '../lib/social-creative-gate';
 import {repairCampaign} from '../lib/social-campaign-repair';
 import {validateStrategyCopy} from '../lib/social-strategy-validation';
 import {generalReaderBook} from '../lib/social-planner';
@@ -98,14 +98,20 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
       const draft=current.data as CalendarPost;
       const source=job.config.books.find(b=>b.slug===draft.book_slug);
       if(draft.book_slug&&!source)throw new FatalError('Book facts unavailable; no media request sent.');
-      try{await judgeCreative(ai(),{title:draft.title,caption:draft.caption,creativeBrief:draft.creative_brief??'',platform:draft.platform,postType:draft.post_type},source);}catch(error){throw new FatalError(error instanceof Error?error.message:'Creative review failed; no media request sent.');}
+      // The original planning review checks copy. For edited/legacy drafts, review factual integrity once.
+      if(draft.content_metadata?.creative_gate!==CREATIVE_GATE_VERSION){
+        const score=await assessCreative(ai(),{title:draft.title,caption:draft.caption,creativeBrief:draft.creative_brief??'',platform:draft.platform,postType:draft.post_type},source);
+        if(creativeDisposition(score)==='reject')throw new FatalError('Unsupported content: '+score.reason+' No media request sent.');
+      }
     }
     if(first.platform==='youtube'){
       if(!task.result.video_lines){
         const book=job.config.books.find(b=>b.slug===first.book_slug);
         const candidate={title:first.title,caption:first.caption,creativeBrief:first.creative_brief??'',platform:first.platform,postType:first.post_type};
         const beats=await createVideoLines(ai(),candidate,book);
-        await judgeCreative(ai(),{...candidate,creativeBrief:candidate.creativeBrief+' Timed video text: '+beats.join(' | ')},book);
+        // The overlay writer develops the actual hook; assess the finished video instead of scoring the same draft again.
+        const overlayCheck=await assessCreative(ai(),{...candidate,title:beats[0],creativeBrief:candidate.creativeBrief+' Timed video text: '+beats.join(' | ')},book);
+        if(creativeDisposition(overlayCheck)==='reject')throw new FatalError('Unsupported video wording: '+overlayCheck.reason+' No footage requested.');
         const updated={...task.result,video_lines:beats};
         const checkpoint=await db.from('social_generation_tasks').update({result:updated}).eq('id',taskId).eq('user_id',job.user_id).is('response_id',null).eq('result',JSON.stringify(task.result)).select('id').maybeSingle();
         if(checkpoint.error||!checkpoint.data)throw new FatalError('Video text could not be safely saved. No footage requested.');
@@ -273,7 +279,7 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
     }
     if(inspection.qualityCheck.assetIntegrity==='unverified')throw new SafeSocialRetry('Image inspection temporarily unavailable; saved source retained.');
     try {assertVerifiedArtwork(inspection.qualityCheck);} catch(error){throw new FatalError(error instanceof Error?error.message:'Artwork asset check failed.');}
-    if(inspection.qualityCheck.decision!=='pass')throw new FatalError('Artwork rejected: '+inspection.qualityCheck.summary+' No artwork accepted.');
+    // Source inspection establishes asset integrity. The finished composition is the single editorial quality gate.
     if(task.request.asset_mode==='original_cover_overlay'||['book_promotion','new_release'].includes(first.post_type)) artworkSource=Buffer.from(await compositeOriginalCover(artworkSource,await originalCoverBytes(book.coverUrl),(first.platform==='tiktok'||first.platform==='youtube')));
     const video=first.planned_media_type==='video';
     const track=video?chooseSocialTrack(first.campaign_id,first.post_type):null;

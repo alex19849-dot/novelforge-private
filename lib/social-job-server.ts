@@ -92,6 +92,9 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
           const key=`${post.campaign_id}:${post.book_slug}:${(post.platform==='tiktok'||post.platform==='youtube')?'portrait':'feed'}:${post.planned_media_type}:${post.creative_brief}`;
           groups.set(key,[...(groups.get(key)??[]),post]);
         }
+        const {data:stories,error:storyError}=await admin.from('stories').select('id,title,chapters').eq('user_id',user.id);
+        if(storyError)throw Error('Manuscript sources could not be checked. No media request was started.');
+        for(const book of allBooks)book.excerpts=excerptCandidates(book.title,stories??[]);
         config={books:allBooks};
         const {data:previousFailures,error:failureError}=await admin.from('social_generation_tasks').select('request,result,response_id,status').eq('user_id',user.id).in('status',['failed','running','pending','completed']).order('created_at',{ascending:false}).limit(120);
         if(failureError) throw new Error('Previous artwork failures could not be checked.');
