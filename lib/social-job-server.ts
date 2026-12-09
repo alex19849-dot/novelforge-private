@@ -106,7 +106,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
           }));
           const prior=previousFailures.find(t=>!t.request?.music&&sameMediaDrafts(group,t.request?.posts)&&Boolean(t.response_id||t.result?.submission_started));
           if(prior&& !isImageModerationFailure(prior.result?.provider_diagnostic??{})){
-            return {ordinal,request:{posts:group,...(prior.request.asset_mode?{asset_mode:prior.request.asset_mode}:{})},response_id:prior.response_id??null,result:{...prior.result}};
+            return {ordinal,request:{posts:group,...(prior.request.asset_mode?{asset_mode:prior.request.asset_mode}:{})},response_id:prior.response_id??null,result:(()=>{const recovered={...prior.result}; delete recovered.video_quality_rejection; return recovered;})()};
           }
           return {ordinal,request:{posts:group,...(keepOriginal?{asset_mode:'original_cover_overlay'}:{})}};
         });
