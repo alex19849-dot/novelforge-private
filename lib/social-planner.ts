@@ -1,3 +1,4 @@
+import type {ManuscriptExcerpt} from './social-manuscript';
 import { testingPostingHours } from './social-posting-times';
 import { addDays, londonSchedule, POST_TYPES } from './social-calendar';
 import type { SocialPlatform } from './social-calendar';
@@ -7,7 +8,7 @@ export const CONTENT_MIX = [
   'book_promotion','premise_hook','humour','reader_engagement','character_conflict','trope_hook','video',
   'reader_question','premise_hook','humour','book_promotion','character_conflict','trope_hook','reader_question','video','premise_hook',
 ];
-export type PlanBook = { slug: string; title: string; blurb: string; tropes: string[]; subgenre: string; kindleUnlimited: boolean; amazonUrl: string; coverUrl: string };
+export type PlanBook = { slug: string; title: string; blurb: string; tropes: string[]; subgenre: string; kindleUnlimited: boolean; amazonUrl: string; coverUrl: string; excerpts?:ManuscriptExcerpt[] };
 export type AiDay = { dayIndex: number; hook: string; creativeBrief: string; posts: { platform: SocialPlatform; title: string; caption: string; hashtags: string[] }[] };
 export function validateAiDays(value: unknown, platforms: SocialPlatform[], indices: number[] = Array.from({length:30}, (_,i) => i)): AiDay[] {
   const days = (value as {days?: AiDay[]})?.days;
