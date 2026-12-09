@@ -21,7 +21,7 @@ import { compositeOriginalCover, originalCoverBackgroundPrompt, originalCoverByt
 
 import type {StrategyAssignment,StrategySettings,LearningReport} from '../lib/social-strategy';
 import {learnedPostingHours} from '../lib/social-strategy';
-import {reviewEngagement} from '../lib/social-engagement-review';
+import {repairCampaign} from '../lib/social-campaign-repair';
 import {validateStrategyCopy} from '../lib/social-strategy-validation';
 import {generalReaderBook} from '../lib/social-planner';
 type Assignment=StrategyAssignment;
@@ -181,14 +181,11 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
       const {data:history,error}=await db.from('social_posts').select('platform,title,caption,campaign_id,creative_brief,content_metadata').eq('user_id',job.user_id).neq('status','cancelled').order('created_at',{ascending:false}).limit(180);
       if(error)throw new Error('Recent content could not be checked.');
       const prior=history.filter(p=>!days.some(day=>p.campaign_id===campaignId(taskId,day.dayIndex))) as CalendarPost[];
-      const cached=task.result.engagement_reviewed_days;
-      if(cached){days=validateAiDays({days:cached},job.config.platforms,task.request.assignments!.map(d=>d.dayIndex));}
-      else{
-        try{days=await reviewEngagement(ai(),days,task.request.assignments!,job.config.strategy.settings,prior);days=validateAiDays({days},job.config.platforms,task.request.assignments!.map(d=>d.dayIndex));}catch(error){throw new FatalError(error instanceof Error?error.message:'Reader engagement review failed.');}
-        const {error:reviewError}=await db.from('social_generation_tasks').update({result:{...task.result,engagement_reviewed_days:days}}).eq('id',taskId).eq('user_id',job.user_id);
-        if(reviewError)throw new FatalError('Editorial review could not be saved. No artwork requested.');
-      }
-      try{strategyCopies=validateStrategyCopy(days,task.request.assignments!,job.config.books,job.config.strategy.settings,history.filter(p=>!days.some(day=>p.campaign_id===campaignId(taskId,day.dayIndex))) as CalendarPost[]);}catch(error){throw new FatalError(error instanceof Error?error.message:'Content labels could not be validated.');}
+      const repaired=await repairCampaign(ai(),days,task.request.assignments!,job.config.books,job.config.strategy.settings,prior,job.config.platforms);
+      days=repaired.days;strategyCopies=repaired.accepted;
+      if(repaired.failures.length)console.warn('Social campaign skipped invalid posts',repaired.failures);
+      if(!days.length)throw new FatalError('No fresh concepts passed review after two automatic rewrites. No artwork requested.');
+
     }
     for(const day of days) {
       const assignment=task.request.assignments!.find(d=>d.dayIndex===day.dayIndex)!;
@@ -199,7 +196,8 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
         const {count,error:checkError}=await db.from('social_posts').select('id',{head:true,count:'exact'}).eq('user_id',job.user_id).eq('platform',platform).gte('scheduled_at',londonSchedule(assignment.date,'00:00')).lt('scheduled_at',londonSchedule(addDays(assignment.date,1),'00:00')).neq('status','cancelled');
         if(checkError) throw new Error('The calendar could not be checked before saving.');
         if(count) continue;
-        const copy=day.posts.find(p=>p.platform===platform)!;
+        const copy=day.posts.find(p=>p.platform===platform);
+        if(!copy)continue;
         const strategyCopy=strategyCopies?.get(day.dayIndex+':'+platform);
         const book=strategyCopy?strategyCopy.book:legacyBook;
         const postType=strategyCopy?.postType??assignment.postType;
