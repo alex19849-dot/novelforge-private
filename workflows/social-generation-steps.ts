@@ -100,7 +100,15 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
   catch(error) {
     // Do not blindly resubmit an ambiguous paid request after a network error.
     // Only an explicit 429 is safe to retry before any response was accepted.
-    if(error instanceof OpenAI.APIError&&error.status===429) throw new Error('The AI is busy. Retrying shortly.');
+    if(error instanceof OpenAI.APIError&&error.status===429) {
+      // An explicit rejection did not accept the paid request. Release only our claim.
+      const {data:released,error:releaseError}=await db.from('social_generation_tasks')
+        .update({result:task.result}).eq('id',taskId).eq('user_id',job.user_id)
+        .is('response_id',null).eq('result',JSON.stringify({...task.result,submission_started:true}))
+        .select('id').maybeSingle();
+      if(releaseError||!released) throw new FatalError('The rejected request could not be safely reset. No duplicate request was sent.');
+      throw new Error('The AI is busy. Retrying shortly.');
+    }
     throw new FatalError(error instanceof OpenAI.APIError&&error.status===401?'The AI API key needs attention.':error instanceof OpenAI.APIError&&error.status===400?'The AI rejected this request. Check the brief or model configuration.':'The AI request could not be confirmed. It was not automatically submitted again to avoid duplicate charges.');
   }
 }
