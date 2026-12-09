@@ -1,3 +1,4 @@
+import {excerptCandidates} from './social-manuscript';
 import 'server-only';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
@@ -63,6 +64,9 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
         plannedTime(date,days-1,platforms[0]);
         const books=allBooks.filter(b=>!slugs.length||slugs.includes(b.slug));
         if(!books.length) return jobJson({error:'No matching published books were found.'},400);
+        const {data:stories,error:storyError}=await admin.from('stories').select('id,title,chapters').eq('user_id',user.id);
+        if(storyError)throw Error('Manuscript sources could not be checked. No AI request was started.');
+        for(const book of books)book.excerpts=excerptCandidates(book.title,stories??[]);
         const [preferences,learning,recentRows]=await Promise.all([
           admin.from('social_strategy_settings').select('settings').eq('user_id',user.id).maybeSingle(),
           admin.from('social_learning_state').select('report').eq('user_id',user.id).maybeSingle(),
