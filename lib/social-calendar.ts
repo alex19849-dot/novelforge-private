@@ -48,5 +48,5 @@ export function calendarError(error: { message?: string; code?: string } | null)
 }
 
 
-export const AUTOMATED_PLATFORMS: SocialPlatform[] = ['facebook','tiktok'];
+export const AUTOMATED_PLATFORMS: SocialPlatform[] = ['facebook','tiktok','youtube'];
 export function portraitPlatform(platform:string){return platform==='tiktok'||platform==='youtube';}

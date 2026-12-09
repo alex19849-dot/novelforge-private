@@ -389,14 +389,14 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
         </div>
         <fieldset className="flex flex-wrap gap-3 text-sm">
           <legend className="mb-2 font-medium">Platforms</legend>
-          {AUTOMATED_PLATFORMS.map(option=>(
+          {SOCIAL_PLATFORMS.map(option=>(
             <label key={option} className="flex items-center gap-2 capitalize">
               <input type="checkbox" checked={planPlatforms.includes(option)} onChange={event=>setPlanPlatforms(event.target.checked?[...planPlatforms,option]:planPlatforms.filter(value=>value!==option))} />
-              {option}
+              {{facebook:"Facebook",tiktok:"TikTok",youtube:"YouTube",instagram:"Instagram (manual)"}[option]}
             </label>
           ))}
         </fieldset>
-        <p className="text-xs text-neutral-400">Instagram is manual: use Book poster or Scene slides.</p>
+        <p className="text-xs text-neutral-400">Instagram can be included in generation. Its drafts are for manual posting only.</p>
         <details>
           <summary className="cursor-pointer text-sm font-medium">Choose a featured book</summary>
           <div className="mt-3 flex flex-wrap items-start gap-3">

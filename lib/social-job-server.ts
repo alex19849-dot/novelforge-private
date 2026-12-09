@@ -60,7 +60,6 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
       if(kind==='plan') {
         if(date<londonDate()) return jobJson({error:'Choose today or a future start date.'},400);
         const platforms=[...new Set<SocialPlatform>(Array.isArray(body.platforms)?body.platforms.filter((v:unknown)=>SOCIAL_PLATFORMS.includes(v as SocialPlatform)):[])];
-        if(platforms.includes('instagram')) return jobJson({error:'Instagram is manual-only. Create and post Instagram content manually.'},400);
         if(platforms.includes('youtube')&&!process.env.OPENROUTER_API_KEY) return jobJson({error:'YouTube video generation requires the OpenRouter API key.'},400);
         if(!platforms.length) return jobJson({error:'Choose at least one platform.'},400);
         plannedTime(date,days-1,platforms[0]);
