@@ -1,3 +1,4 @@
+import {savedMedia,recoveryKey,MEDIA_RECOVERY_VERSION} from '../lib/social-media-recovery';
 import {cinematicStoryPrompt} from '../lib/social-video-story';
 import {createVideoLines,validateVideoLines,VIDEO_OVERLAY_VERSION} from '../lib/social-video-overlays';
 import {verifyCinematicVideo,VIDEO_QUALITY_VERSION} from '../lib/social-video-quality';
@@ -69,6 +70,7 @@ export async function prepareTask(runId:string,taskId:string):Promise<'stop'|'sk
 export async function submitTask(runId:string,taskId:string):Promise<string|null> {
   const {db,job,task}=await context(runId,taskId);
   if(task.response_id) return task.response_id;
+  if(task.result?.submission_started)throw new FatalError('A previous paid request is unconfirmed. No duplicate generation was purchased.');
   let request:OpenAI.Responses.ResponseCreateParamsNonStreaming;
   if(job.job_type==='plan') {
     const assignments=task.request.assignments!;
@@ -173,7 +175,7 @@ async function attachMedia(job:Job,task:Task,path:string,notes:string,mediaType?
     if(error) throw new SafeSocialRetry('Generated artwork could not be attached.');
     saved+=data.length;
   }
-  const {error}=await db.from('social_generation_tasks').update({status:'completed',result:{path,saved,message:saved?'Saved':'The draft changed during generation; the saved artwork was kept without replacing your edits.'}}).eq('id',task.id).eq('user_id',job.user_id);
+  const {error}=await db.from('social_generation_tasks').update({status:'completed',result:{...task.result,path,saved,message:saved?'Saved':'The draft changed during generation; the saved artwork was kept without replacing your edits.'}}).eq('id',task.id).eq('user_id',job.user_id);
   if(error) throw new SafeSocialRetry('The saved media progress could not be recorded.');
   await recordProgress(job);
 }
@@ -185,13 +187,27 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
     const {data:files,error:listError}=await db.storage.from('social-media').list(directory,{search:file,limit:1});
     if(listError)throw new SafeSocialRetry('Video storage could not be checked.');
     if(!files.some(f=>f.name===file)){
-      const raw=await downloadSocialVideo(responseId);
+      const raw=await savedMedia(recoveryKey(job.user_id,responseId,'source','mp4'),()=>downloadSocialVideo(responseId),'video/mp4');
       const first=task.request.posts![0];const book=job.config.books.find(b=>b.slug===first.book_slug);
       const track=chooseSocialTrack(first.campaign_id,first.post_type);
-      const video=await finishCinematicVideo(raw,validateVideoLines(task.result.video_lines),book?await originalCoverBytes(book.coverUrl):null,book?(book.kindleUnlimited?'Available on Kindle Unlimited':'Discover on Amazon'):'Tell us in the comments',await socialTrackAudio(track));
+      const video=await savedMedia(recoveryKey(job.user_id,responseId,VIDEO_OVERLAY_VERSION,'mp4'),async()=>finishCinematicVideo(raw,validateVideoLines(task.result.video_lines),book?await originalCoverBytes(book.coverUrl):null,book?(book.kindleUnlimited?'Available on Kindle Unlimited':'Discover on Amazon'):'Tell us in the comments',await socialTrackAudio(track)),'video/mp4');
       if(video.length>50*1024*1024)throw new FatalError('Finished video exceeds storage limit.');
-      try{await verifyCinematicVideo(ai(),video,first.creative_brief??'',validateVideoLines(task.result.video_lines),book?.title??'',book?(book.kindleUnlimited?'Available on Kindle Unlimited':'Discover on Amazon'):'Tell us in the comments');}
-      catch(error){throw new FatalError((error instanceof Error?error.message:'Video quality inspection failed.')+' No automatic footage regeneration was requested.');}
+      if(task.result.video_quality_rejection)throw new FatalError(String(task.result.video_quality_rejection));
+      if(task.result.video_quality_pass!==VIDEO_QUALITY_VERSION)try{await verifyCinematicVideo(ai(),video,first.creative_brief??'',validateVideoLines(task.result.video_lines),book?.title??'',book?(book.kindleUnlimited?'Available on Kindle Unlimited':'Discover on Amazon'):'Tell us in the comments');
+        const updated={...task.result,video_quality_pass:VIDEO_QUALITY_VERSION};
+        const saved=await db.from('social_generation_tasks').update({result:updated}).eq('id',taskId).eq('user_id',job.user_id);
+        if(saved.error)throw new SafeSocialRetry('Video verdict could not be saved.');
+        task.result=updated;
+      }catch(error){
+        const message=error instanceof Error?error.message:'Video inspection temporarily unavailable.';
+        if(/Video rejected:|format, duration or soundtrack failed/.test(message)){
+          const updated={...task.result,video_quality_rejection:message};
+          const saved=await db.from('social_generation_tasks').update({result:updated}).eq('id',taskId).eq('user_id',job.user_id);
+          if(saved.error)throw new SafeSocialRetry('Video rejection could not be saved.');
+          throw new FatalError(message+' No replacement footage was purchased.');
+        }
+        throw new SafeSocialRetry(message+' Saved footage retained.');
+      }
       const {error}=await db.storage.from('social-media').upload(path,video,{contentType:'video/mp4',upsert:false});
       if(error&&String(error.statusCode)!=='409')throw new SafeSocialRetry('Video upload could not be completed.');
     }
@@ -244,15 +260,17 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
       if(diagnosticError) throw new Error('The image failure details could not be saved.');
       throw new FatalError(noImageMessage(response));
     }
-    let artworkSource=Buffer.from(image.result,'base64');
+    let artworkSource=await savedMedia(recoveryKey(job.user_id,responseId,'source','jpg'),async()=>Buffer.from(image.result,'base64'),'image/jpeg');
     let inspection=task.result.inspection as Awaited<ReturnType<typeof inspectPoster>>|undefined;
     if(!inspection){
       inspection=await inspectPoster(`data:image/jpeg;base64,${artworkSource.toString('base64')}`,{...book,author:'Marlow Quinn'},first.platform,first.creative_brief!,first.post_type);
       if(inspection.qualityCheck.assetIntegrity!=='unverified'){
         const {error:inspectionError}=await db.from('social_generation_tasks').update({result:{...task.result,inspection}}).eq('id',taskId).eq('user_id',job.user_id);
-        if(inspectionError)throw new FatalError('Artwork inspection completed but could not be saved. No automatic paid reinspection was attempted.');
+        if(inspectionError)throw new SafeSocialRetry('Artwork inspection could not be saved.');
+        task.result={...task.result,inspection};
       }
     }
+    if(inspection.qualityCheck.assetIntegrity==='unverified')throw new SafeSocialRetry('Image inspection temporarily unavailable; saved source retained.');
     try {assertVerifiedArtwork(inspection.qualityCheck);} catch(error){throw new FatalError(error instanceof Error?error.message:'Artwork asset check failed.');}
     if(inspection.qualityCheck.decision!=='pass')throw new FatalError('Artwork rejected: '+inspection.qualityCheck.summary+' No artwork accepted.');
     if(task.request.asset_mode==='original_cover_overlay'||['book_promotion','new_release'].includes(first.post_type)) artworkSource=Buffer.from(await compositeOriginalCover(artworkSource,await originalCoverBytes(book.coverUrl),(first.platform==='tiktok'||first.platform==='youtube')));
@@ -265,13 +283,15 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
     const {data:files,error:listError}=await db.storage.from('social-media').list(`${job.user_id}/calendar`,{search:file,limit:1});
     if(listError) throw new SafeSocialRetry('Media storage could not be checked.');
     if(!files.some(f=>f.name===file)) {
-      const media=await renderSocialMedia(artworkSource,(first.platform==='tiktok'||first.platform==='youtube'),video,'contain',track?await socialTrackAudio(track):undefined);
+      const media=await savedMedia(recoveryKey(job.user_id,responseId,ARTWORK_QUALITY_VERSION+'-'+MEDIA_RECOVERY_VERSION,extension),async()=>renderSocialMedia(artworkSource,(first.platform==='tiktok'||first.platform==='youtube'),video,'contain',track?await socialTrackAudio(track):undefined),extension==='mp4'?'video/mp4':'image/jpeg');
       if(!video){
         const coverExpected=Boolean(first.book_slug&&(task.request.asset_mode==='original_cover_overlay'||['book_promotion','new_release'].includes(first.post_type)));
         if(task.result.finished_artwork_quality!==ARTWORK_QUALITY_VERSION){
-          try{await verifyFinishedArtwork(ai(),media,first.creative_brief??'',first.platform==='tiktok'||first.platform==='youtube',coverExpected,book.title);}catch(error){throw new FatalError(error instanceof Error?error.message:'Finished artwork quality failed.');}
+          if(task.result.artwork_quality_rejection)throw new FatalError(String(task.result.artwork_quality_rejection));
+          try{await verifyFinishedArtwork(ai(),media,first.creative_brief??'',first.platform==='tiktok'||first.platform==='youtube',coverExpected,book.title);}catch(error){const message=error instanceof Error?error.message:'Artwork inspection temporarily unavailable.';if(message.startsWith('Finished artwork rejected:')){const saved=await db.from('social_generation_tasks').update({result:{...task.result,artwork_quality_rejection:message}}).eq('id',taskId).eq('user_id',job.user_id);if(saved.error)throw new SafeSocialRetry('Artwork rejection could not be saved.');throw new FatalError(message);}throw new SafeSocialRetry(message+' Saved artwork retained.');}
           const {error:qualityError}=await db.from('social_generation_tasks').update({result:{...task.result,inspection,finished_artwork_quality:ARTWORK_QUALITY_VERSION}}).eq('id',taskId).eq('user_id',job.user_id);
-          if(qualityError)throw new FatalError('Artwork review could not be saved; no artwork accepted.');
+          if(qualityError)throw new SafeSocialRetry('Artwork review could not be saved; saved artwork retained.');
+          task.result={...task.result,inspection,finished_artwork_quality:ARTWORK_QUALITY_VERSION};
         }
       }
       if(media.length>50*1024*1024) throw new FatalError('This media exceeds the 50 MB storage limit.');

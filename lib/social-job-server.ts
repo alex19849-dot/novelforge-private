@@ -1,3 +1,4 @@
+import {sameMediaDrafts} from './social-media-recovery';
 import {excerptCandidates} from './social-manuscript';
 import 'server-only';
 import { createClient } from '@supabase/supabase-js';
@@ -43,7 +44,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
     if(activeError) throw new Error('Background jobs could not be checked.');
     if(active) return jobJson({ok:true,runId:active.id,status:active.status,existing:true},202);
     let config:Record<string,unknown>;
-    let tasks:{ordinal:number;request:unknown}[]=[];
+    let tasks:{ordinal:number;request:unknown;response_id?:string|null;result?:Record<string,unknown>}[]=[];
     if(kind==='music') {
       const {data:rows,error}=await admin.from('social_posts').select('*').eq('user_id',user.id).in('platform',['tiktok','youtube']).eq('status','draft').not('media_path','is',null).gt('scheduled_at',new Date().toISOString()).order('scheduled_at').limit(180);
       if(error) throw new Error('Your TikTok media could not be loaded.');
@@ -92,7 +93,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
           groups.set(key,[...(groups.get(key)??[]),post]);
         }
         config={books:allBooks};
-        const {data:previousFailures,error:failureError}=await admin.from('social_generation_tasks').select('request,result').eq('user_id',user.id).eq('status','failed').order('created_at',{ascending:false}).limit(120);
+        const {data:previousFailures,error:failureError}=await admin.from('social_generation_tasks').select('request,result,response_id,status').eq('user_id',user.id).in('status',['failed','running','pending','completed']).order('created_at',{ascending:false}).limit(120);
         if(failureError) throw new Error('Previous artwork failures could not be checked.');
         tasks=[...groups.values()].map((group,ordinal)=>{
           const first=group[0];
@@ -100,6 +101,10 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
             const previous=task.request?.posts?.[0];
             return previous?.campaign_id===first.campaign_id&&previous.creative_brief===first.creative_brief&&((previous.platform==='tiktok'||previous.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube'))&&isImageModerationFailure(task.result?.provider_diagnostic??{});
           }));
+          const prior=previousFailures.find(t=>!t.request?.music&&sameMediaDrafts(group,t.request?.posts)&&Boolean(t.response_id||t.result?.submission_started));
+          if(prior&& !isImageModerationFailure(prior.result?.provider_diagnostic??{})){
+            return {ordinal,request:{posts:group,...(prior.request.asset_mode?{asset_mode:prior.request.asset_mode}:{})},response_id:prior.response_id??null,result:{...prior.result}};
+          }
           return {ordinal,request:{posts:group,...(keepOriginal?{asset_mode:'original_cover_overlay'}:{})}};
         });
         if(!tasks.length) return jobJson({ok:true,message:'There is no missing AI media in this window.',status:'completed'});
