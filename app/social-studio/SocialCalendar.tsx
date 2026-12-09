@@ -53,7 +53,7 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
   const [planStart, setPlanStart] = useState(() => londonDate());
   const [planBook, setPlanBook] = useState('all');
   const [planPlatforms, setPlanPlatforms] = useState<SocialPlatform[]>([...AUTOMATED_PLATFORMS]);
-  const [planDays, setPlanDays] = useState<7|30>(7);
+  const [planDays, setPlanDays] = useState<1|7|30>(1);
   const [planning, setPlanning] = useState(false);
   const [mediaBusy, setMediaBusy] = useState(false);
   const [job, setJob] = useState<BackgroundJob | null>(null);
@@ -356,7 +356,8 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
             <input type="date" min={start} value={planStart} onChange={event=>setPlanStart(event.target.value)} className="rounded-lg border border-white/20 bg-neutral-950 px-3 py-2" />
           </label>
           <label className="grid gap-1 text-sm">Campaign length
-            <select value={planDays} onChange={event=>setPlanDays(event.target.value==='30'?30:7)} className="rounded-lg border border-white/20 bg-neutral-950 px-3 py-2">
+            <select value={planDays} onChange={event=>setPlanDays(event.target.value==='30'?30:event.target.value==='7'?7:1)} className="rounded-lg border border-white/20 bg-neutral-950 px-3 py-2">
+              <option value={1}>1 day</option>
               <option value={7}>7 days</option>
               <option value={30}>30 days</option>
             </select>
