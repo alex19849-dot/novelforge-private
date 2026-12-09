@@ -21,6 +21,7 @@ import { compositeOriginalCover, originalCoverBackgroundPrompt, originalCoverByt
 
 import type {StrategyAssignment,StrategySettings,LearningReport} from '../lib/social-strategy';
 import {learnedPostingHours} from '../lib/social-strategy';
+import {judgeCreative,CREATIVE_GATE_VERSION} from '../lib/social-creative-gate';
 import {repairCampaign} from '../lib/social-campaign-repair';
 import {validateStrategyCopy} from '../lib/social-strategy-validation';
 import {generalReaderBook} from '../lib/social-planner';
@@ -84,10 +85,19 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
     if(saveError) throw new FatalError('The batch could not be saved before generation.');
   } else {
     const posts=task.request.posts!;const first=posts[0];
+    // Old or manually edited drafts must pass the same gate before paid media.
+    for(const post of posts){
+      const current=await db.from('social_posts').select('*').eq('id',post.id).eq('user_id',job.user_id).eq('status','draft').eq('version',post.version).is('media_path',null).maybeSingle();
+      if(current.error||!current.data)throw new FatalError('Draft changed before generation; no media request sent.');
+      const draft=current.data as CalendarPost;
+      const source=job.config.books.find(b=>b.slug===draft.book_slug);
+      if(draft.book_slug&&!source)throw new FatalError('Book facts unavailable; no media request sent.');
+      try{await judgeCreative(ai(),{title:draft.title,caption:draft.caption,creativeBrief:draft.creative_brief??'',platform:draft.platform,postType:draft.post_type},source);}catch(error){throw new FatalError(error instanceof Error?error.message:'Creative review failed; no media request sent.');}
+    }
     // Reuse a completed feed/portrait asset when another platform still needs it.
     const {data:existing,error}=await db.from('social_posts').select('*').eq('user_id',job.user_id).eq('campaign_id',first.campaign_id).neq('status','cancelled').not('media_path','is',null);
     if(error) throw new FatalError('Existing artwork could not be checked.');
-    const match=(existing as CalendarPost[]).find(p=>p.content_metadata?.artwork_asset_policy===ARTWORK_ASSET_POLICY_VERSION&&p.book_slug===first.book_slug&&p.media_type===first.planned_media_type&&p.creative_brief===first.creative_brief&&((p.platform==='tiktok'||p.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube')));
+    const match=(existing as CalendarPost[]).find(p=>p.content_metadata?.creative_media_gate===CREATIVE_GATE_VERSION&&p.content_metadata?.artwork_asset_policy===ARTWORK_ASSET_POLICY_VERSION&&p.book_slug===first.book_slug&&p.media_type===first.planned_media_type&&p.creative_brief===first.creative_brief&&((p.platform==='tiktok'||p.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube')));
     if(match) { await attachMedia(job,task,match.media_path!,match.quality_notes??'',match.media_type!); return null; }
     const book=first.book_slug?job.config.books.find(b=>b.slug===first.book_slug)!:generalReaderBook();
     request={model:'gpt-6-astra',background:true,store:true,reasoning:{effort:'low'},max_output_tokens:1000,
@@ -143,7 +153,7 @@ async function attachMedia(job:Job,task:Task,path:string,notes:string,mediaType?
   const db=jobAdmin();let saved=0;
   for(const post of task.request.posts!) {
     // Optimistic version checks protect edits, approvals and reschedules made while AI runs.
-    const {data,error}=await db.from('social_posts').update({media_path:path,media_type:mediaType??post.planned_media_type,planned_media_type:mediaType??post.planned_media_type,quality_notes:notes,content_metadata:{...post.content_metadata,artwork_asset_policy:ARTWORK_ASSET_POLICY_VERSION,includes_cover:Boolean(post.book_slug&&(path.endsWith('-cinematic.mp4')||(['book_promotion','new_release'].includes(post.post_type)||task.request.asset_mode==='original_cover_overlay')))}}).eq('id',post.id).eq('user_id',job.user_id).eq('version',post.version).eq('status','draft').is('media_path',null).select('id');
+    const {data,error}=await db.from('social_posts').update({media_path:path,media_type:mediaType??post.planned_media_type,planned_media_type:mediaType??post.planned_media_type,quality_notes:notes,content_metadata:{...post.content_metadata,artwork_asset_policy:ARTWORK_ASSET_POLICY_VERSION,creative_media_gate:CREATIVE_GATE_VERSION,includes_cover:Boolean(post.book_slug&&(path.endsWith('-cinematic.mp4')||(['book_promotion','new_release'].includes(post.post_type)||task.request.asset_mode==='original_cover_overlay')))}}).eq('id',post.id).eq('user_id',job.user_id).eq('version',post.version).eq('status','draft').is('media_path',null).select('id');
     if(error) throw new SafeSocialRetry('Generated artwork could not be attached.');
     saved+=data.length;
   }
