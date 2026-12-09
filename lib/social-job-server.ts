@@ -32,8 +32,8 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
     const body=await request.json();
     const runId=body.runId;
     const date=body.start;
-    const days=body.days??30;
-    if((kind==='plan'||kind==='media')&&days!==7&&days!==30) return jobJson({error:'Choose a 7-day or 30-day window.'},400);
+    const days=body.days??1;
+    if((kind==='plan'||kind==='media')&&days!==1&&days!==7&&days!==30) return jobJson({error:'Choose a 1-day, 7-day or 30-day window.'},400);
     if(typeof runId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(runId)||typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)) return jobJson({error:'Choose a valid start date.'},400);
     londonSchedule(date,'12:00');
     const {data:duplicate,error:duplicateError}=await admin.from('social_generation_runs').select('id,status,job_type').eq('id',runId).eq('user_id',user.id).maybeSingle();
