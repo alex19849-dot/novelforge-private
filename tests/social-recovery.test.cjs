@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const fs=require('node:fs');
 const path=require('node:path');
-const ts=require('typescript');
+const {stripTypeScriptTypes}=require('node:module');
 const Module=require('node:module');
 // Transpile the actual production modules in an isolated loader. No provider, database or network calls.
 const cache=new Map();
@@ -10,7 +10,9 @@ function load(file){
  const full=path.resolve(__dirname,'..',file);
  if(cache.has(full))return cache.get(full).exports;
  const m={exports:{}};cache.set(full,m);
- const code=ts.transpileModule(fs.readFileSync(full,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const names=[];
+ const source=stripTypeScriptTypes(fs.readFileSync(full,'utf8')).replace(/import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"];?/g,(_,names,id)=>"const {"+names+"}=require("+JSON.stringify(id)+");").replace(/export\s+(?=(?:async\s+)?function\s+|class\s+|const\s+)/g,'').replace(/^(?:(?:async )?function|class|const)\s+(\w+)/gm,(line,name)=>{names.push(name);return line;});
+ const code=source+'\nObject.assign(module.exports,{'+names.join(',')+'});';
  const req=id=>id==='./social-job-db'?{jobAdmin(){throw Error('Real database forbidden in simulation');}}:id.startsWith('.')?load(path.relative(path.resolve(__dirname,'..'),path.resolve(path.dirname(full),id+'.ts'))):require(id);
  new Function('require','module','exports',code)(req,m,m.exports);return m.exports;
 }
