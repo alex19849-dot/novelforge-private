@@ -73,6 +73,16 @@ export function createStrategyAssignments(start:string,platforms:SocialPlatform[
   // Carry a bounded exposure credit across batches so quieter books do not
   // repeatedly lose the same rounding slots at the end of every month.
   for(const book of books)bookUsed[book.slug]=Math.min(2,recent.filter(p=>p.platform===platform&&p.book_slug===book.slug).length);
+  // Carry recent creative exposure into one-day runs, not just multi-day batches.
+  const history=recent.filter(p=>p.platform===platform).slice(0,12);
+  for(const [i,post] of history.entries()){
+    const m=post.content_metadata;
+    if(!m)continue;
+    const credit=(12-i)/12;
+    if(m.family)used[m.family]=(used[m.family]??0)+credit;
+    if(m.visual_type)visualUsed[m.visual_type]=(visualUsed[m.visual_type]??0)+credit;
+    if(m.caption_style)styleUsed[m.caption_style]=(styleUsed[m.caption_style]??0)+credit;
+  }
   const out:StrategyVariant[]=[];
   for(let dayIndex=0;dayIndex<30;dayIndex++){
    const ordered=FAMILIES.filter(f=>weights[f]>0).sort((a,b)=>{
@@ -93,7 +103,7 @@ export function createStrategyAssignments(start:string,platforms:SocialPlatform[
     const score=(v:string)=>{const e=learning?.attributes.find(s=>s.attribute==='visual'&&s.value===v&&s.ready);return (visualUsed[v]??0)+(out.at(-1)?.visual===v?1:0)-(settings.adaptive&&e?.discovery!=null?Math.max(-.25,Math.min(.25,e.discovery)):0);};
     return score(a)-score(b)||checksum(start+a)-checksum(start+b);
    })[0];visualUsed[visual]=(visualUsed[visual]??0)+1;
-   const styles=platform==='facebook'?['conversational_question','short_story_hook','playful_one_liner']:(platform==='tiktok'||platform==='youtube')?['immediate_booktok_hook','pov_opening','reader_confession']:['concise_visual_caption','reader_confession','short_question'];
+   const styles=platform==='facebook'?['conversational_question','short_story_hook','playful_one_liner','reader_confession','comic_reversal']:(platform==='tiktok'||platform==='youtube')?['immediate_booktok_hook','pov_opening','reader_confession','comic_reversal','emotional_contradiction']:['concise_visual_caption','reader_confession','short_question','emotional_contradiction','playful_one_liner'];
    const captionStyle=styles.sort((a,b)=>{const cost=(v:string)=>{const e=learning?.attributes.find(s=>s.attribute==='caption'&&s.value===v&&s.ready);return (styleUsed[v]??0)-(settings.adaptive&&e?.discovery!=null?Math.max(-.35,Math.min(.35,e.discovery)):0);};return cost(a)-cost(b);})[0];styleUsed[captionStyle]=(styleUsed[captionStyle]??0)+1;
    out.push({platform,family,book,postType:FAMILY_POST_TYPES[family],visual,captionStyle});
   }

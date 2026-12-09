@@ -26,7 +26,7 @@ export function validateStrategyCopy(days:AiDay[],assignments:StrategyAssignment
    if((detail.excerpt||detail.excerptChapterId)&&(!excerpt||!copy.caption.includes(excerpt.text)||!['book_hook','relationship_hook'].includes(plan.family)))throw Error('The manuscript quotation did not match its source chapter exactly.');
    const text=[copy.title,copy.caption,detail.creativeBrief,detail.topic].join('\n');
    if(settings.blocked_topics.some(topic=>text.toLowerCase().includes(topic.toLowerCase())))throw Error('This batch includes a blocked topic. No posts from this batch were saved.');
-   if(prior.some(previous=>previous.platform===copy.platform&&tooSimilar(copy.caption,previous.caption)))throw Error('This batch repeats a recent caption or opening. Other saved batches are kept.');
+   if(prior.some(previous=>previous.platform===copy.platform&&(tooSimilar(copy.caption,previous.caption)||tooSimilar(copy.title,previous.title))))throw Error('This batch repeats a recent caption or opening. Other saved batches are kept.');
    prior.push(copy);
    const key=[day.dayIndex,plan.family,plan.book,plan.visual].join(':');
    const concept=shared.get(key)??{brief:detail.creativeBrief,hook:detail.hookType,topic:detail.topic};

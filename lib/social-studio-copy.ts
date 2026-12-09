@@ -1,3 +1,4 @@
+import {tooSimilar} from './social-strategy';
 import { creativePolicy } from './social-creative-policy';
 import OpenAI from "openai";
 import { validatePlatformCopies } from "./social-creative-directions";
@@ -13,7 +14,7 @@ export async function studioPlatformCopy(
   const response = await new OpenAI().responses.create(
     {
       model: "gpt-6-astra",
-      reasoning: { effort: "low" },
+      reasoning: { effort: "medium" },
       max_output_tokens: 6000,
       text: {
         format: {
@@ -58,6 +59,7 @@ export async function studioPlatformCopy(
             prompt,
             avoidRecentCopy: recent.slice(0, 36),
             instructions: [
+              "Write three distinct candidate opening angles internally, then choose the strongest for each platform: a concrete romantic contradiction, a vivid action or comic reversal, or a vulnerable emotional stake. Do not lead with a synopsis, a trope list, guaranteed happy ending, or catalogue wording such as brings X into Y. Speak like a romance reader, not a bookseller.",
               "Every post must identify the exact book and Marlow Quinn. Kindle Unlimited wording and hashtags are allowed only when kindleUnlimited is true. Use actual story stakes and verified tropes, not vague your next obsession filler. Make the opening compelling rather than repeating the on-image hook verbatim everywhere.",
               "Facebook: conversational, 35 to 80 words with a natural specific reader question. Include the exact Amazon URL. Exactly 3 focused genre/trope hashtags, no #Shorts or #BookTok.",
               "Instagram: visual-led romantic caption, 25 to 65 words. Use a bio-link CTA, no raw URL. Exactly 5 relevant hashtags including an Instagram reading community tag and precise book tropes. No #Shorts or TikTok tags.",
@@ -92,8 +94,7 @@ export async function studioPlatformCopy(
       recent.some(
         (p) =>
           p.platform === copy.platform &&
-          p.caption.toLowerCase().split(/\s+/).slice(0, 10).join(" ") ===
-            opening,
+          (tooSimilar(copy.caption,p.caption) || p.caption.toLowerCase().split(/\s+/).slice(0, 10).join(" ") === opening),
       )
     )
       throw Error(
