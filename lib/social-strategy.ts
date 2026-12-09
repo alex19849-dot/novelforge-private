@@ -6,7 +6,7 @@ export const FAMILIES = ['book_hook','relationship_hook','reader_question','read
 export type ContentFamily=typeof FAMILIES[number];
 export const FAMILY_LABELS:Record<ContentFamily,string>={book_hook:'Book hooks',relationship_hook:'Relationship hooks',reader_question:'Reader questions',reader_humour:'Reader humour',hot_take:'Romance debates',this_or_that:'This or that',original_quote:'Original social lines',book_promotion:'Book promotion'};
 export const FAMILY_POST_TYPES:Record<ContentFamily,string>={book_hook:'premise_hook',relationship_hook:'character_conflict',reader_question:'reader_question',reader_humour:'humour',hot_take:'romance_hot_take',this_or_that:'this_or_that',original_quote:'original_quote',book_promotion:'book_promotion'};
-export const VISUALS:Record<ContentFamily,string[]>={book_hook:['cinematic_setting','story_detail','editorial_composition'],relationship_hook:['atmospheric_environment','light_and_shadow','editorial_composition'],reader_question:['question_card','large_type','conversation_card'],reader_humour:['meme_card','large_type','reader_checklist'],hot_take:['statement_card','large_type','debate_card'],this_or_that:['split_choice','versus_card'],original_quote:['quote_card','editorial_type','atmospheric_type'],book_promotion:['cinematic_promotion','story_world_ad','editorial_title_ad']};
+export const VISUALS:Record<ContentFamily,string[]>={book_hook:['cinematic_character_action','cinematic_setting','story_detail','editorial_composition'],relationship_hook:['candid_romantic_interaction','atmospheric_environment','light_and_shadow','editorial_composition'],reader_question:['question_card','large_type','conversation_card'],reader_humour:['meme_card','large_type','reader_checklist'],hot_take:['statement_card','large_type','debate_card'],this_or_that:['split_choice','versus_card'],original_quote:['quote_card','editorial_type','atmospheric_type'],book_promotion:['cinematic_romance_scene','story_world_ad','editorial_title_ad']};
 export const BASE_WEIGHTS:Record<ContentFamily,number>={book_hook:12,relationship_hook:12,reader_question:12,reader_humour:12,hot_take:6,this_or_that:6,original_quote:5,book_promotion:35};
 export type ContentMetadata={version:2;origin:'planned_v2'|'edited_v2';family:ContentFamily;objective:'discovery'|'conversion';hook_type:string;visual_type:string;caption_style:string;includes_question:boolean;includes_cover:boolean;book_specific:boolean;topic:string;fact_anchors:string[];attribution:'original_social_line'|'none';};
 export type StrategySettings={adaptive:boolean;promotion_percent:number;disabled_families:ContentFamily[];blocked_topics:string[];priority_book:string;priority_until:string;};
@@ -103,7 +103,9 @@ export function createStrategyAssignments(start:string,platforms:SocialPlatform[
 }
 export function textTokens(text:string){return text.toLowerCase().normalize('NFKC').replace(/https?:\/\/\S+/g,'').replace(/[^\p{L}\p{N} ]/gu,' ').split(/\s+/).filter(Boolean);}
 export function tooSimilar(a:string,b:string){
- const x=textTokens(a),y=textTokens(b);if(x.length<5||y.length<5)return false;
+ const x=textTokens(a),y=textTokens(b);if(!x.length||!y.length)return false;
+ if(x.join(' ')===y.join(' '))return true;
+ if(x.length<5||y.length<5)return false;
  if(x.slice(0,7).join(' ')===y.slice(0,7).join(' '))return true;
  const grams=(tokens:string[])=>new Set(tokens.slice(0,-2).map((_,i)=>tokens.slice(i,i+3).join(' ')));
  const left=grams(x),right=grams(y),intersection=[...left].filter(t=>right.has(t)).length;
