@@ -1,0 +1,40 @@
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+const fs=require('node:fs');
+const path=require('node:path');
+const ts=require('typescript');
+const Module=require('node:module');
+// Transpile the actual production modules in an isolated loader. No provider, database or network calls.
+const cache=new Map();
+function load(file){
+ const full=path.resolve(__dirname,'..',file);
+ if(cache.has(full))return cache.get(full).exports;
+ const m={exports:{}};cache.set(full,m);
+ const code=ts.transpileModule(fs.readFileSync(full,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const req=id=>id==='./social-job-db'?{jobAdmin(){throw Error('Real database forbidden in simulation');}}:id.startsWith('.')?load(path.relative(path.resolve(__dirname,'..'),path.resolve(path.dirname(full),id+'.ts'))):require(id);
+ new Function('require','module','exports',code)(req,m,m.exports);return m.exports;
+}
+const {savedMedia,sameMediaDrafts,recoveryKey}=load('lib/social-media-recovery.ts');
+const {SafeSocialRetry,socialRetryDelay,paidSubmissionState,canRecoverInterruptedSocial}=load('lib/social-recovery.ts');
+const {FatalError}=load('lib/background-context.ts');
+function storage(){
+ const objects=new Map(),calls={list:0,download:0,upload:0,create:0},fault={};
+ const bucket={
+ async list(dir){calls.list++;return fault.list?{error:{}}:{data:[...objects.keys()].filter(k=>k.startsWith(dir+'/')).map(k=>({name:k.split('/').at(-1)}))};},
+ async download(p){calls.download++;return fault.download?{error:{}}:{data:new Blob([objects.get(p)])};},
+ async upload(p,b){calls.upload++;if(fault.ambiguous){objects.set(p,b);return {error:{statusCode:503}};}if(fault.upload)return {error:{statusCode:503}};if(objects.has(p))return {error:{statusCode:409}};objects.set(p,b);return {error:null};}
+ };
+ const create=async()=>{calls.create++;return Buffer.from('paid-source');};
+ return {bucket,calls,fault,objects,create};
+}
+const key=recoveryKey('owner','response-1','source','jpg');
+test('confirmed source survives retry without new creation',async()=>{const x=storage();await savedMedia(key,x.create,'image/jpeg',x.bucket);assert.equal((await savedMedia(key,x.create,'image/jpeg',x.bucket)).toString(),'paid-source');assert.equal(x.calls.create,1);});
+test('ambiguous upload success is recovered without another creation',async()=>{const x=storage();x.fault.ambiguous=true;await assert.rejects(savedMedia(key,x.create,'image/jpeg',x.bucket),SafeSocialRetry);x.fault.ambiguous=false;await savedMedia(key,x.create,'image/jpeg',x.bucket);assert.equal(x.calls.create,1);});
+test('storage listing failure never starts creation',async()=>{const x=storage();x.fault.list=true;await assert.rejects(savedMedia(key,x.create,'image/jpeg',x.bucket),SafeSocialRetry);assert.equal(x.calls.create,0);});
+test('saved source download failure never creates replacement',async()=>{const x=storage();await savedMedia(key,x.create,'image/jpeg',x.bucket);x.fault.download=true;await assert.rejects(savedMedia(key,x.create,'image/jpeg',x.bucket),SafeSocialRetry);assert.equal(x.calls.create,1);});
+test('explicit upload failure retries checkpoint from same provider response',async()=>{const x=storage();x.fault.upload=true;await assert.rejects(savedMedia(key,x.create,'image/jpeg',x.bucket),SafeSocialRetry);x.fault.upload=false;await savedMedia(key,x.create,'image/jpeg',x.bucket);assert.equal(x.calls.create,2);assert.equal(x.objects.size,1);});
+test('confirmed response resumes; ambiguous charge blocks; fresh request allowed',()=>{assert.equal(paidSubmissionState({response_id:'r',result:{submission_started:true}}),'resume');assert.equal(paidSubmissionState({result:{submission_started:true}}),'blocked');assert.equal(paidSubmissionState({result:{}}),'new');});
+test('retry is bounded and fatal quality rejection never retries',()=>{assert.deepEqual([0,1,2,3].map(i=>socialRetryDelay('persist',new SafeSocialRetry('temporary inspection'),i)),[30,60,120,null]);assert.equal(socialRetryDelay('persist',new FatalError('Video rejected: 500'),0),null);assert.equal(socialRetryDelay('submit',new Error('network timeout'),0),null);});
+test('interrupted processing resumes only known paid response, not submission or plan repair',()=>{assert.equal(canRecoverInterruptedSocial('persist',true,'media'),true);assert.equal(canRecoverInterruptedSocial('poll',true,'plan'),true);assert.equal(canRecoverInterruptedSocial('submit',true,'media'),false);assert.equal(canRecoverInterruptedSocial('persist',false,'media'),false);assert.equal(canRecoverInterruptedSocial('persist',true,'plan'),false);});
+test('changed draft cannot inherit old paid response',()=>{const p={id:'p',version:1,platform:'youtube',book_slug:'b',planned_media_type:'video',title:'t',caption:'c',creative_brief:'v'};assert.equal(sameMediaDrafts([p],[p]),true);assert.equal(sameMediaDrafts([{...p,version:2}],[p]),false);assert.equal(sameMediaDrafts([{...p,caption:'changed'}],[p]),false);});
+test('checkpoints isolated by owner response and processing stage',()=>{assert.notEqual(key,recoveryKey('other','response-1','source','jpg'));assert.notEqual(key,recoveryKey('owner','response-2','source','jpg'));assert.notEqual(key,recoveryKey('owner','response-1','render','jpg'));});

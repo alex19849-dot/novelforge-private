@@ -4,7 +4,7 @@ import {createVideoLines,validateVideoLines,VIDEO_OVERLAY_VERSION} from '../lib/
 import {verifyCinematicVideo,VIDEO_QUALITY_VERSION} from '../lib/social-video-quality';
 import {finishCinematicVideo} from '../lib/social-video-finish';
 import {submitSocialVideo,pollSocialVideo,downloadSocialVideo} from '../lib/social-video-provider';
-import {SafeSocialRetry} from '../lib/social-recovery';
+import {SafeSocialRetry,paidSubmissionState} from '../lib/social-recovery';
 import {ARTWORK_ASSET_POLICY_VERSION,assertVerifiedArtwork} from '../lib/social-asset-policy';
 import OpenAI from 'openai';
 import { FatalError, getWorkflowMetadata } from '../lib/background-context';
@@ -69,8 +69,9 @@ export async function prepareTask(runId:string,taskId:string):Promise<'stop'|'sk
 }
 export async function submitTask(runId:string,taskId:string):Promise<string|null> {
   const {db,job,task}=await context(runId,taskId);
-  if(task.response_id) return task.response_id;
-  if(task.result?.submission_started)throw new FatalError('A previous paid request is unconfirmed. No duplicate generation was purchased.');
+  const state=paidSubmissionState(task);
+  if(state==='resume') return task.response_id!;
+  if(state==='blocked')throw new FatalError('A previous paid request is unconfirmed. No duplicate generation was purchased.');
   let request:OpenAI.Responses.ResponseCreateParamsNonStreaming;
   if(job.job_type==='plan') {
     const assignments=task.request.assignments!;

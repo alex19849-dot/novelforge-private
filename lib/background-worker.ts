@@ -1,3 +1,4 @@
+import {canRecoverInterruptedSocial} from './social-recovery';
 import { randomUUID } from 'node:crypto';
 import { jobAdmin } from './social-job-db';
 import { backgroundRun, dispatchBackground, type BackgroundRun } from './background-queue';
@@ -12,6 +13,17 @@ export async function processBackground(message:BackgroundMessage) {
   if(row.sequence!==message.sequence){if(row.status==='queued')await dispatchBackground(row);return;}
   if(row.status==='running') {
     if(Date.now()-Date.parse(row.locked_at!)<10*60_000)throw Error('This background stage is already running.');
+    // Only resume known-response media processing or status polling, never a paid submission.
+    if(row.kind==='social'&&row.args[1]!=='scene-slides'&&row.checkpoint?.task&&row.checkpoint?.response&&(row.checkpoint?.retries??0)<3){
+      const job=await db.from('social_generation_runs').select('job_type,status,cancel_requested').eq('id',row.args[0]).eq('user_id',row.user_id).single();
+      if(job.error)throw Error('Interrupted job could not be verified.');
+      if(job.data.status==='generating'&&!job.data.cancel_requested&&canRecoverInterruptedSocial(row.checkpoint.phase,true,job.data.job_type)){
+        const patch={status:'queued',sequence:row.sequence+1,checkpoint:{...row.checkpoint,retries:(row.checkpoint.retries??0)+1},locked_at:null,claim:null,next_at:new Date().toISOString(),updated_at:new Date().toISOString()};
+        const saved=await db.from('background_queue_runs').update(patch).eq('id',row.id).eq('sequence',row.sequence).eq('status','running').select('id').maybeSingle();
+        if(saved.error||!saved.data)throw Error('Interrupted processing could not be reclaimed.');
+        await dispatchBackground({...row,...patch} as BackgroundRun);return;
+      }
+    }
     // Never rerun an unconfirmed stage: it may already have charged a provider.
     await failBackground(row,'The background stage was interrupted. Saved progress is kept; no paid request was automatically repeated.');
     const saved=await db.from('background_queue_runs').update({status:'failed',error_message:'Interrupted stage requires review.',updated_at:new Date().toISOString()}).eq('id',row.id).eq('sequence',row.sequence).eq('status','running');

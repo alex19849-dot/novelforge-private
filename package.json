@@ -1,8 +1,9 @@
 {
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start"
+    "build": "npm run test:social-recovery && next build",
+    "start": "next start",
+    "test:social-recovery": "node --test tests/social-recovery.test.cjs"
   },
   "dependencies": {
     "@ffmpeg-installer/linux-x64": "4.1.0",

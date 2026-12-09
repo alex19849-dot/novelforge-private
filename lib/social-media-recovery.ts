@@ -12,8 +12,7 @@ export function recoveryKey(owner:string,response:string,stage:string,ext:'jpg'|
  const hash=createHash('sha256').update(response).digest('hex');
  return owner+'/calendar/recovery/'+hash+'-'+stage+'.'+ext;
 }
-export async function savedMedia(path:string,create:()=>Promise<Buffer>,mime:string):Promise<Buffer>{
- const bucket=jobAdmin().storage.from('social-media');
+export async function savedMedia(path:string,create:()=>Promise<Buffer>,mime:string,bucket=jobAdmin().storage.from('social-media')):Promise<Buffer>{
  const slash=path.lastIndexOf('/'),directory=path.slice(0,slash),name=path.slice(slash+1);
  const listed=await bucket.list(directory,{search:name,limit:10});
  if(listed.error)throw new SafeSocialRetry('Saved processing stage could not be checked.');
