@@ -79,9 +79,9 @@ export function createStrategyAssignments(start:string,platforms:SocialPlatform[
     const m=post.content_metadata;
     if(!m)continue;
     const credit=(12-i)/12;
-    if(m.family)used[m.family]=(used[m.family]??0)+credit;
-    if(m.visual_type)visualUsed[m.visual_type]=(visualUsed[m.visual_type]??0)+credit;
-    if(m.caption_style)styleUsed[m.caption_style]=(styleUsed[m.caption_style]??0)+credit;
+    if(typeof m.family==='string'&&m.family)used[m.family]=(used[m.family]??0)+credit;
+    if(typeof m.visual_type==='string'&&m.visual_type)visualUsed[m.visual_type]=(visualUsed[m.visual_type]??0)+credit;
+    if(typeof m.caption_style==='string'&&m.caption_style)styleUsed[m.caption_style]=(styleUsed[m.caption_style]??0)+credit;
   }
   const out:StrategyVariant[]=[];
   for(let dayIndex=0;dayIndex<30;dayIndex++){
