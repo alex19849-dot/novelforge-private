@@ -1,4 +1,5 @@
 import {cinematicStoryPrompt} from '../lib/social-video-story';
+import {createVideoLines,validateVideoLines,VIDEO_OVERLAY_VERSION} from '../lib/social-video-overlays';
 import {finishCinematicVideo} from '../lib/social-video-finish';
 import {submitSocialVideo,pollSocialVideo,downloadSocialVideo} from '../lib/social-video-provider';
 import {SafeSocialRetry} from '../lib/social-recovery';
@@ -94,10 +95,23 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
       if(draft.book_slug&&!source)throw new FatalError('Book facts unavailable; no media request sent.');
       try{await judgeCreative(ai(),{title:draft.title,caption:draft.caption,creativeBrief:draft.creative_brief??'',platform:draft.platform,postType:draft.post_type},source);}catch(error){throw new FatalError(error instanceof Error?error.message:'Creative review failed; no media request sent.');}
     }
+    if(first.platform==='youtube'){
+      if(!task.result.video_lines){
+        const book=job.config.books.find(b=>b.slug===first.book_slug);
+        const candidate={title:first.title,caption:first.caption,creativeBrief:first.creative_brief??'',platform:first.platform,postType:first.post_type};
+        const beats=await createVideoLines(ai(),candidate,book);
+        await judgeCreative(ai(),{...candidate,creativeBrief:candidate.creativeBrief+' Timed video text: '+beats.join(' | ')},book);
+        const updated={...task.result,video_lines:beats};
+        const checkpoint=await db.from('social_generation_tasks').update({result:updated}).eq('id',taskId).eq('user_id',job.user_id).is('response_id',null).eq('result',JSON.stringify(task.result)).select('id').maybeSingle();
+        if(checkpoint.error||!checkpoint.data)throw new FatalError('Video text could not be safely saved. No footage requested.');
+        task.result=updated;
+      }
+      validateVideoLines(task.result.video_lines);
+    }
     // Reuse a completed feed/portrait asset when another platform still needs it.
     const {data:existing,error}=await db.from('social_posts').select('*').eq('user_id',job.user_id).eq('campaign_id',first.campaign_id).neq('status','cancelled').not('media_path','is',null);
     if(error) throw new FatalError('Existing artwork could not be checked.');
-    const match=(existing as CalendarPost[]).find(p=>p.content_metadata?.creative_media_gate===CREATIVE_GATE_VERSION&&p.content_metadata?.artwork_asset_policy===ARTWORK_ASSET_POLICY_VERSION&&p.book_slug===first.book_slug&&p.media_type===first.planned_media_type&&p.creative_brief===first.creative_brief&&((p.platform==='tiktok'||p.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube')));
+    const match=(existing as CalendarPost[]).find(p=>(first.platform!=='youtube'||p.content_metadata?.video_overlay_version===VIDEO_OVERLAY_VERSION)&&p.content_metadata?.creative_media_gate===CREATIVE_GATE_VERSION&&p.content_metadata?.artwork_asset_policy===ARTWORK_ASSET_POLICY_VERSION&&p.book_slug===first.book_slug&&p.media_type===first.planned_media_type&&p.creative_brief===first.creative_brief&&((p.platform==='tiktok'||p.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube')));
     if(match) { await attachMedia(job,task,match.media_path!,match.quality_notes??'',match.media_type!); return null; }
     const book=first.book_slug?job.config.books.find(b=>b.slug===first.book_slug)!:generalReaderBook();
     request={model:'gpt-6-astra',background:true,store:true,reasoning:{effort:'low'},max_output_tokens:1000,
@@ -153,7 +167,7 @@ async function attachMedia(job:Job,task:Task,path:string,notes:string,mediaType?
   const db=jobAdmin();let saved=0;
   for(const post of task.request.posts!) {
     // Optimistic version checks protect edits, approvals and reschedules made while AI runs.
-    const {data,error}=await db.from('social_posts').update({media_path:path,media_type:mediaType??post.planned_media_type,planned_media_type:mediaType??post.planned_media_type,quality_notes:notes,content_metadata:{...post.content_metadata,artwork_asset_policy:ARTWORK_ASSET_POLICY_VERSION,creative_media_gate:CREATIVE_GATE_VERSION,includes_cover:Boolean(post.book_slug&&(path.endsWith('-cinematic.mp4')||(['book_promotion','new_release'].includes(post.post_type)||task.request.asset_mode==='original_cover_overlay')))}}).eq('id',post.id).eq('user_id',job.user_id).eq('version',post.version).eq('status','draft').is('media_path',null).select('id');
+    const {data,error}=await db.from('social_posts').update({media_path:path,media_type:mediaType??post.planned_media_type,planned_media_type:mediaType??post.planned_media_type,quality_notes:notes,content_metadata:{...post.content_metadata,artwork_asset_policy:ARTWORK_ASSET_POLICY_VERSION,creative_media_gate:CREATIVE_GATE_VERSION,...(path.endsWith('-cinematic.mp4')?{video_overlay_version:VIDEO_OVERLAY_VERSION}:{}),includes_cover:Boolean(post.book_slug&&(path.endsWith('-cinematic.mp4')||(['book_promotion','new_release'].includes(post.post_type)||task.request.asset_mode==='original_cover_overlay')))}}).eq('id',post.id).eq('user_id',job.user_id).eq('version',post.version).eq('status','draft').is('media_path',null).select('id');
     if(error) throw new SafeSocialRetry('Generated artwork could not be attached.');
     saved+=data.length;
   }
@@ -172,7 +186,7 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
       const raw=await downloadSocialVideo(responseId);
       const first=task.request.posts![0];const book=job.config.books.find(b=>b.slug===first.book_slug);
       const track=chooseSocialTrack(first.campaign_id,first.post_type);
-      const video=await finishCinematicVideo(raw,first.title,book?await originalCoverBytes(book.coverUrl):null,book?(book.kindleUnlimited?'Available on Kindle Unlimited':'Discover on Amazon'):'Tell us in the comments',await socialTrackAudio(track));
+      const video=await finishCinematicVideo(raw,validateVideoLines(task.result.video_lines),book?await originalCoverBytes(book.coverUrl):null,book?(book.kindleUnlimited?'Available on Kindle Unlimited':'Discover on Amazon'):'Tell us in the comments',await socialTrackAudio(track));
       if(video.length>50*1024*1024)throw new FatalError('Finished video exceeds storage limit.');
       const {error}=await db.storage.from('social-media').upload(path,video,{contentType:'video/mp4',upsert:false});
       if(error&&String(error.statusCode)!=='409')throw new SafeSocialRetry('Video upload could not be completed.');
