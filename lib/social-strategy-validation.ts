@@ -1,9 +1,10 @@
+import {verifiedExcerpt} from './social-manuscript';
 import {tooSimilar} from './social-strategy';
 import type {ContentMetadata,StrategyAssignment,StrategySettings} from './social-strategy';
 import type {AiDay,PlanBook} from './social-planner';
 import type {CalendarPost,SocialPlatform} from './social-calendar';
 export const HOOK_TYPES=['premise','forbidden','jealousy','possessive','emotional','comic','curiosity','reader_opinion','relatable','choice','romantic','spicy','rivalry','other'] as const;
-export type StrategyCopy={creativeBrief:string;hookType:string;topic:string;factAnchors:string[]};
+export type StrategyCopy={creativeBrief:string;hookType:string;topic:string;factAnchors:string[];excerpt?:string;excerptChapterId?:string};
 export function validateStrategyCopy(days:AiDay[],assignments:StrategyAssignment[],books:PlanBook[],settings:StrategySettings,recent:(Pick<CalendarPost,'platform'|'caption'|'title'>&Partial<Pick<CalendarPost,'creative_brief'|'content_metadata'>>)[]){
  const checked=new Map<string,{metadata:ContentMetadata;brief:string;book:PlanBook|null;postType:string}>();
  const prior=[...recent];
@@ -21,6 +22,8 @@ export function validateStrategyCopy(days:AiDay[],assignments:StrategyAssignment
    if(plan.book&&!book)throw Error('The assigned book is missing.');
    const facts=book?[book.blurb,...book.tropes].join('\n').toLowerCase():'';
    if(book&&!detail.factAnchors.length||detail.factAnchors.some(anchor=>typeof anchor!=='string'||anchor.trim().length<4||anchor.length>500||anchor.trim().length<12&&!book?.tropes.some(t=>t.toLowerCase()===anchor.toLowerCase().trim())||!facts.includes(anchor.toLowerCase().trim()))||!book&&detail.factAnchors.length)throw Error('A book claim has no matching source fact. Review this batch before regenerating.');
+   const excerpt=detail.excerpt||detail.excerptChapterId?verifiedExcerpt(book?.excerpts,detail.excerpt??'',detail.excerptChapterId??''):null;
+   if((detail.excerpt||detail.excerptChapterId)&&(!excerpt||!copy.caption.includes(excerpt.text)||!['book_hook','relationship_hook'].includes(plan.family)))throw Error('The manuscript quotation did not match its source chapter exactly.');
    const text=[copy.title,copy.caption,detail.creativeBrief,detail.topic].join('\n');
    if(settings.blocked_topics.some(topic=>text.toLowerCase().includes(topic.toLowerCase())))throw Error('This batch includes a blocked topic. No posts from this batch were saved.');
    if(prior.some(previous=>previous.platform===copy.platform&&tooSimilar(copy.caption,previous.caption)))throw Error('This batch repeats a recent caption or opening. Other saved batches are kept.');
@@ -32,7 +35,7 @@ export function validateStrategyCopy(days:AiDay[],assignments:StrategyAssignment
     concepts.push({day:day.dayIndex,topic:concept.topic,brief:concept.brief});
    }
    shared.set(key,concept);
-   checked.set(day.dayIndex+':'+copy.platform,{book:book??null,postType:plan.postType,brief:`Layout: ${plan.visual}. ${concept.brief}${plan.family==='book_promotion'?' Use exact book-title and author typography in the romantic scene. No physical book, device mockup or generated cover.':' No book cover, Kindle/device, book-sales footer or sales CTA. Original social text, never attribute it as a book extract.'}`,metadata:{version:2,origin:'planned_v2',family:plan.family,objective:plan.family==='book_promotion'?'conversion':'discovery',hook_type:concept.hook,visual_type:plan.visual,caption_style:plan.captionStyle,includes_question:copy.caption.includes('?')||concept.brief.includes('?'),includes_cover:false,book_specific:Boolean(book),topic:concept.topic,fact_anchors:detail.factAnchors,attribution:plan.family==='original_quote'?'original_social_line':'none'}});
+   checked.set(day.dayIndex+':'+copy.platform,{book:book??null,postType:plan.postType,brief:`Layout: ${plan.visual}. ${concept.brief}${plan.family==='book_promotion'?' Use exact book-title and author typography in the romantic scene. No physical book, device mockup or generated cover.':' No book cover, Kindle/device, book-sales footer or sales CTA. Artwork uses original social text only; any verified manuscript excerpt belongs in the caption.'}`,metadata:{version:2,origin:'planned_v2',family:plan.family,objective:plan.family==='book_promotion'?'conversion':'discovery',hook_type:concept.hook,visual_type:plan.visual,caption_style:plan.captionStyle,includes_question:copy.caption.includes('?')||concept.brief.includes('?'),includes_cover:false,book_specific:Boolean(book),topic:concept.topic,fact_anchors:detail.factAnchors,attribution:plan.family==='original_quote'?'original_social_line':'none',...(excerpt?{verified_excerpt:excerpt}:{})}});
   }
  }
  return checked;
