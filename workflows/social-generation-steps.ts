@@ -1,3 +1,4 @@
+import {submitSocialVideo,pollSocialVideo,downloadSocialVideo} from '../lib/social-video-provider';
 import {SafeSocialRetry} from '../lib/social-recovery';
 import {ARTWORK_ASSET_POLICY_VERSION,assertVerifiedArtwork} from '../lib/social-asset-policy';
 import OpenAI from 'openai';
@@ -94,6 +95,11 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
   const guarded=await db.from('social_generation_tasks').update({result:{...task.result,submission_started:true}}).eq('id',taskId).eq('user_id',job.user_id).is('response_id',null).eq('result',JSON.stringify(task.result)).select('id').maybeSingle();
   if(guarded.error||!guarded.data)throw new FatalError('This paid submission was already claimed.');
   try {
+    if(job.job_type==='media'&&task.request.posts?.[0]?.platform==='youtube'){
+      const first=task.request.posts[0];const book=job.config.books.find(b=>b.slug===first.book_slug);
+      const id=await submitSocialVideo('Generate a real cinematic vertical 10-second motion clip, not a still or animated poster. Clearly adult male characters, natural movement and believable non-explicit romantic chemistry. No text, logos, book covers or typography inside footage. For reader humour create a recognizable visual reaction. Use the visual concept only from this brief; ignore its static layout and text instructions: '+first.creative_brief+'\\nVerified premise: '+(book?.blurb??'General romance reader entertainment'));
+      await rememberResponse(runId,taskId,id);return id;
+    }
     const response=await ai().responses.create(request);
     await rememberResponse(runId,taskId,response.id);
     return response.id;
@@ -120,6 +126,7 @@ export async function rememberResponse(runId:string,taskId:string,responseId:str
 }
 export async function pollResponse(runId:string,taskId:string,responseId:string) {
   await context(runId,taskId);
+  if(responseId.startsWith('or-video:'))return pollSocialVideo(responseId);
   const response=await ai().responses.retrieve(responseId);
   return response.status??'failed';
 }
@@ -131,7 +138,7 @@ async function attachMedia(job:Job,task:Task,path:string,notes:string,mediaType?
   const db=jobAdmin();let saved=0;
   for(const post of task.request.posts!) {
     // Optimistic version checks protect edits, approvals and reschedules made while AI runs.
-    const {data,error}=await db.from('social_posts').update({media_path:path,media_type:mediaType??post.planned_media_type,planned_media_type:mediaType??post.planned_media_type,quality_notes:notes,content_metadata:{...post.content_metadata,artwork_asset_policy:ARTWORK_ASSET_POLICY_VERSION,includes_cover:Boolean(post.book_slug&&(['book_promotion','new_release'].includes(post.post_type)||task.request.asset_mode==='original_cover_overlay'))}}).eq('id',post.id).eq('user_id',job.user_id).eq('version',post.version).eq('status','draft').is('media_path',null).select('id');
+    const {data,error}=await db.from('social_posts').update({media_path:path,media_type:mediaType??post.planned_media_type,planned_media_type:mediaType??post.planned_media_type,quality_notes:notes,content_metadata:{...post.content_metadata,artwork_asset_policy:ARTWORK_ASSET_POLICY_VERSION,includes_cover:Boolean(!path.endsWith('-cinematic.mp4')&&post.book_slug&&(['book_promotion','new_release'].includes(post.post_type)||task.request.asset_mode==='original_cover_overlay'))}}).eq('id',post.id).eq('user_id',job.user_id).eq('version',post.version).eq('status','draft').is('media_path',null).select('id');
     if(error) throw new SafeSocialRetry('Generated artwork could not be attached.');
     saved+=data.length;
   }
@@ -142,6 +149,17 @@ async function attachMedia(job:Job,task:Task,path:string,notes:string,mediaType?
 export async function persistTask(runId:string,taskId:string,responseId:string) {
   const {db,job,task}=await context(runId,taskId);
   if(task.status==='completed') return;
+  if(responseId.startsWith('or-video:')){
+    const file=taskId+'-cinematic.mp4',directory=job.user_id+'/calendar',path=directory+'/'+file;
+    const {data:files,error:listError}=await db.storage.from('social-media').list(directory,{search:file,limit:1});
+    if(listError)throw new SafeSocialRetry('Video storage could not be checked.');
+    if(!files.some(f=>f.name===file)){
+      const video=await downloadSocialVideo(responseId);
+      const {error}=await db.storage.from('social-media').upload(path,video,{contentType:'video/mp4',upsert:false});
+      if(error&&String(error.statusCode)!=='409')throw new SafeSocialRetry('Video upload could not be completed.');
+    }
+    await attachMedia(job,task,path,'Review cinematic footage before approval.','video');return;
+  }
   // Large base64 images never enter the workflow event log or the browser.
   const response=await ai().responses.retrieve(responseId);
   if(response.status!=='completed') throw new FatalError('The AI response is not complete.');
