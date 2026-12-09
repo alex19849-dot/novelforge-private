@@ -1,3 +1,4 @@
+import {socialRetryDelay} from './social-recovery';
 import { jobAdmin } from './social-job-db';
 import type { BackgroundRun } from './background-queue';
 import { advanceChapterJob, finishChapterJob, failChapterJob } from '../workflows/chapter-generation-steps';
@@ -51,17 +52,17 @@ export async function advanceBackground(run:BackgroundRun):Promise<{done?:boolea
       if(cp.phase==='music'){await renderMusicTask(id,cp.task);return {checkpoint:{}};}
       if(cp.phase==='submit'){
         const response=await submitTask(id,cp.task);
-        return {checkpoint:response?{...cp,phase:'poll',response,polls:0}:{},delay:response?30:0};
+        return {checkpoint:response?{...cp,phase:'poll',response,polls:0,retries:0}:{},delay:response?30:0};
       }
       if(cp.phase==='poll'){
         const status=await pollResponse(id,cp.task,cp.response);
-        if(status==='completed')return {checkpoint:{...cp,phase:'persist'}};
+        if(status==='completed')return {checkpoint:{...cp,phase:'persist',retries:0}};
         if(!['queued','in_progress'].includes(status)||cp.polls>=60)throw Error('The provider did not finish this item within 30 minutes. Its saved response is retained.');
         return {checkpoint:{...cp,polls:cp.polls+1},delay:30};
       }
       if(cp.phase==='persist'){await persistTask(id,cp.task,cp.response);return {checkpoint:{}};}
       throw Error('Unknown saved generation stage.');
-    }catch(error){await failTask(id,cp.task,error instanceof Error?error.message:'This item needs attention.');return {checkpoint:{}};}
+    }catch(error){const delay=socialRetryDelay(cp.phase,error,cp.retries??0);if(delay!==null)return {checkpoint:{...cp,retries:(cp.retries??0)+1},delay};await failTask(id,cp.task,error instanceof Error?error.message:'This item needs attention.');return {checkpoint:{}};}
   }
   throw Error('Unknown background task.');
 }
