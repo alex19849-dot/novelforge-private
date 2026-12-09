@@ -60,6 +60,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
       if(kind==='plan') {
         if(date<londonDate()) return jobJson({error:'Choose today or a future start date.'},400);
         const platforms=[...new Set<SocialPlatform>(Array.isArray(body.platforms)?body.platforms.filter((v:unknown)=>SOCIAL_PLATFORMS.includes(v as SocialPlatform)):[])];
+        if(platforms.includes('instagram')) return jobJson({error:'Instagram is manual-only. Create and post Instagram content manually.'},400);
         if(platforms.includes('youtube')) return jobJson({error:'YouTube Shorts require video. Use your existing video drafts or upload an MP4 manually; new automated campaigns are image-only.'},400);
         if(!platforms.length) return jobJson({error:'Choose at least one platform.'},400);
         plannedTime(date,days-1,platforms[0]);
