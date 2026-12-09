@@ -521,27 +521,7 @@ export default function StudioCreator({
             "The approved post is saved, but publishing status could not be confirmed. Open Settings.",
           );
         if (!settings.settings?.enabled) {
-          const enabled = await fetch("/api/social-studio/publishing", {
-            method: "POST",
-            headers: h,
-            body: JSON.stringify({ action: "enable" }),
-          });
-          const enabledResult = await enabled.json();
-          if (!enabled.ok) {
-            edit(post.id, {
-              saved,
-              notice:
-                "Approved and saved, but publishing is paused. Open Settings to resolve the connection.",
-            });
-            throw Error(
-              enabledResult.error ||
-                "Publishing could not be enabled. The post is saved.",
-            );
-          }
-          edit(post.id, {
-            saved,
-            notice: "Scheduled. Automatic publishing is on for approved posts.",
-          });
+          edit(post.id,{saved,notice:"Approved and saved. Automatic publishing is paused; enable it in Settings when ready."});
         } else {
           const wake = await fetch("/api/social-studio/publishing", {
             method: "POST",

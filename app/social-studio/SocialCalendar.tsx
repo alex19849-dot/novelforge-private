@@ -159,6 +159,7 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
       const { data, error: authError } = await supabase.auth.getUser();
       if (authError || !data.user) throw new Error('Sign in again before saving your post.');
       const scheduledAt = editor.date ? londonSchedule(editor.date, editor.time) : null;
+      if (approve && editor.platform === 'instagram') throw new Error('Instagram is manual-only. Save this as a draft and post it in Instagram.');
       if (approve && (!scheduledAt || Date.parse(scheduledAt) <= Date.now())) throw new Error('Choose a future date and time before approving.');
       if(approve && editor.existing?.quality_notes?.trim() && !editor.reviewed)throw new Error('Review the artwork issue and tick the review box before approving.');
       if (approve && !editor.caption.trim()) throw new Error('Add a caption before approving.');
@@ -283,25 +284,48 @@ export default function SocialCalendar({ books, seed, onSeedUsed,view='scheduled
     if (kind === 'plan') setPlanning(true); else setMediaBusy(true);
     const firstDay = kind === 'music' ? start : planStart;
     let accepted = false;
+    let recoverRequest: {key:string;runId:string;token:string;body:string}|null=null;
     try {
       const { data } = await supabase.auth.getSession();
       if (!data.session) throw new Error('Sign in again before starting generation.');
       const storageKey = `novelforge-background:${data.session.user.id}:${kind}:${firstDay}:${planDays}:${onlyPost?.id ?? 'all'}`;
       const runId = localStorage.getItem(storageKey) || crypto.randomUUID();
       localStorage.setItem(storageKey, runId);
+      recoverRequest={key:storageKey,runId,token:data.session.access_token,body:JSON.stringify({runId,start:firstDay,platforms:planPlatforms,books:planBook === 'all' ? [] : [planBook],days:planDays,postId:onlyPost?.id})};
       const response = await fetch(`/api/social-studio/${kind}`, {
         method:'POST', headers:{Authorization:`Bearer ${data.session.access_token}`,'Content-Type':'application/json'},
         body:JSON.stringify({runId,start:firstDay,platforms:planPlatforms,books:planBook === 'all' ? [] : [planBook],days:planDays,postId:onlyPost?.id}),
         signal:AbortSignal.timeout(55000),
       });
       const result = await response.json();
-      if (!response.ok) { if(response.status !== 504) localStorage.removeItem(storageKey); throw new Error(result.error || 'The job could not be started.'); }
+      if (!response.ok) { if(response.status < 500 && response.status !== 409) {localStorage.removeItem(storageKey);recoverRequest=null;} throw new Error(result.error || 'The job could not be started.'); }
       localStorage.removeItem(storageKey);
       accepted = result.status === 'generating';
       setNotice(result.message || (accepted ? 'Generation started in the background. You can leave NovelForge or close this tab. Your progress and completed posts are saved automatically.' : 'This job has already finished. Refresh to see its saved results.'));
       await load(true);
     } catch(failure) {
-      setError(failure instanceof Error && failure.name !== 'TimeoutError' ? failure.message : 'The start request timed out. Refresh to check whether your background job started before pressing Generate again.');
+      if(recoverRequest){
+        const pending=recoverRequest;
+        try{
+          const check=await fetch('/api/social-studio/jobs?runId='+encodeURIComponent(pending.runId),{headers:{Authorization:'Bearer '+pending.token},cache:'no-store',signal:AbortSignal.timeout(10000)});
+          if(!check.ok)throw Error('Recovery status unavailable');
+          const result=await check.json();
+          if(result.job){
+            localStorage.removeItem(pending.key);
+            accepted=result.job.status==='generating';
+            setNotice(accepted?'Recovered your existing generation job. No duplicate request was submitted.':'Recovered saved job status.');
+            await load(true);return;
+          }
+          const retry=await fetch('/api/social-studio/'+kind,{method:'POST',headers:{Authorization:'Bearer '+pending.token,'Content-Type':'application/json'},body:pending.body,signal:AbortSignal.timeout(55000)});
+          const recovered=await retry.json();
+          if(!retry.ok)throw Error(recovered.error||'Recovery request failed');
+          localStorage.removeItem(pending.key);
+          accepted=recovered.status==='generating';
+          setNotice(recovered.message||'Generation request recovered using the original job ID.');
+          await load(true);return;
+        }catch{/* Keep the original request ID for the next attempt. */}
+      }
+      setError(recoverRequest?'Generation could not be confirmed. Your request ID is saved; retrying this selection will reuse it, not create a duplicate paid job.':failure instanceof Error?failure.message:'Generation could not start.');
     } finally {
       if (!accepted) { generatingRef.current = false; setPlanning(false); setMediaBusy(false); }
     }

@@ -16,7 +16,11 @@ export async function GET(request:Request) {
   if(!user) return jobJson({error:'Sign in first.'},401);
   try {
     const db=jobAdmin();
-    const {data:job,error}=await db.from('social_generation_runs').select('id,start_date,job_type,status,completed_tasks,total_tasks,created_count,error_message,cancel_requested,workflow_run_id,created_at,config').eq('user_id',user.id).order('created_at',{ascending:false}).limit(1).maybeSingle();
+    const runId=new URL(request.url).searchParams.get('runId');
+    if(runId&&!/^[a-f0-9-]{36}$/i.test(runId))return jobJson({error:'Invalid generation ID.'},400);
+    let query=db.from('social_generation_runs').select('id,start_date,job_type,status,completed_tasks,total_tasks,created_count,error_message,cancel_requested,workflow_run_id,created_at,config').eq('user_id',user.id);
+    if(runId)query=query.eq('id',runId);
+    const {data:job,error}=await query.order('created_at',{ascending:false}).limit(1).maybeSingle();
     if(error) throw new Error('Background progress could not be loaded.');
     if(job?.status==='generating'&&job.workflow_run_id) {
       const {backgroundStatus}=await import('../../../../lib/background-queue');
