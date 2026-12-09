@@ -256,9 +256,10 @@ export async function composeCollagePoster(
       fonts.tropeFile,
     ),
   );
-  return sharp(background)
-    .resize(1080, h, { fit: "cover" })
-    .composite(layers)
-    .jpeg({ quality: 94 })
-    .toBuffer();
+  const base = await sharp(background).resize(1080,h,{fit:"cover"}).toBuffer();
+  if (!portrait) return sharp(base).composite(layers).jpeg({quality:94}).toBuffer();
+  // Fit all foreground elements together into a conservative portrait UI-safe region.
+  const foreground = await sharp({create:{width:1080,height:h,channels:4,background:"#0000"}}).composite(layers).png().toBuffer();
+  const content = await sharp(foreground).extract({left:0,top:150,width:1080,height:1350}).resize(840,1050,{fit:"fill"}).png().toBuffer();
+  return sharp(base).composite([{input:content,left:65,top:250}]).jpeg({quality:94}).toBuffer();
 }

@@ -283,7 +283,7 @@ export function posterPrompt(
     "You are creating finished commercial artwork for NovelForge, not a wireframe, dashboard, presentation slide or coded template.",
     outputLabel(outputType),
     (platform === "tiktok" || platform === "youtube")
-      ? "Compose a 2:3 master for a final static 9:16 TikTok image. The entire master is fitted without cropping. Keep the short headline and secondary typography inside generous margins and away from the right and bottom interface areas."
+      ? "Compose a 2:3 master for a final static 9:16 TikTok image. The entire master is fitted without cropping. Keep every important text and focal detail inside x=90 to 850 and y=160 to 1190 on the 1024x1536 master, leaving the right and lower interface areas empty."
       : "Compose a 2:3 master for a final static 4:5 feed image. The entire master is fitted without cropping. Use generous margins and a clear focal point.",
     "APPROVED MARLOW QUINN VISUAL IDENTITY",
     creativePolicy("poster"),
@@ -432,7 +432,7 @@ export async function inspectPoster(
                 amazonUrl: book.amazonUrl,
               })}`,
               book.title?"Inspect the finished poster against the verified book facts. Generated covers are forbidden; title typography is intentional in this campaign.":"General reader entertainment: no book attribution or sales footer.",
-              "Check prompt adherence, wording legibility and cover fidelity. Use scores from 0 to 100.",
+              "Check prompt adherence, wording legibility and cover fidelity. For portrait artwork mark review if any critical wording occupies the rightmost 17% or bottom 22% of the master. Use scores from 0 to 100.",
               !["book_promotion", "new_release"].includes(contentType)
                 ? "This is hook or reader-engagement artwork. No cover should be drawn. When absent, score coverFidelity as 100 (not applicable)."
                 : "This campaign uses title-and-author typography with story-led imagery. No generated cover or physical product is allowed. When absent, coverFidelity is 100 (not applicable).",

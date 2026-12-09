@@ -28,7 +28,7 @@ export async function sceneText(text: string, maxHeight = 510, size = 68, design
         text: `<span foreground="${ink??style.ink}">${xml(text)}</span>`,
         font: `${style.font} ${s}`,
         fontfile: join(process.cwd(), "assets/social-fonts", style.file),
-        width: 850,
+        width: 760,
         align: style.align === "centre" ? "centre" : "left",
         rgba: true,
         spacing: 12,
@@ -46,9 +46,9 @@ export async function sceneText(text: string, maxHeight = 510, size = 68, design
 export async function composeSceneFrame(image: Buffer, text: string, design = 0) {
   const style=SCENE_STYLES[design]??SCENE_STYLES[0];
   const lettering = await sceneText(text,510,68,design);
-  const y = 1510 - lettering.height;
+  const y = 1310 - lettering.height;
   // Solid contrast field with a softened top edge, inside each platform's UI-safe area.
-  const shade = `<svg width="1080" height="1920" xmlns="http://www.w3.org/2000/svg"><rect x="40" y="${y - 30}" width="950" height="${lettering.height + 65}" rx="12" fill="${style.panel}"/><rect x="75" y="${y - 47}" width="95" height="5" fill="${style.accent}"/></svg>`;
+  const shade = `<svg width="1080" height="1920" xmlns="http://www.w3.org/2000/svg"><rect x="45" y="${y - 30}" width="850" height="${lettering.height + 65}" rx="12" fill="${style.panel}"/><rect x="75" y="${y - 47}" width="95" height="5" fill="${style.accent}"/></svg>`;
   return sharp(image)
     .resize(1080, 1920, { fit: "cover" })
     .composite([
@@ -63,17 +63,15 @@ export async function composeSceneCover(cover: Buffer, book: StudioBook, design 
   const background=scene
     ? await sharp(scene).resize(1080,1920,{fit:'cover'}).blur(8).jpeg().toBuffer()
     : await sharp(cover).resize(1080,1920,{fit:'cover'}).blur(32).modulate({brightness:.6}).jpeg().toBuffer();
-  const screen=await sharp(cover).resize(660,990,{fit:'contain',background:'#141418'}).png().toBuffer();
-  const title=await sceneText(book.title,190,78,2,'#fff8ef');
+  const screen=await sharp(cover).resize(550,825,{fit:'contain',background:'#141418'}).png().toBuffer();
   const cta=await sceneText(book.kindleUnlimited?'Read on Kindle Unlimited':'Read on Kindle',180,68,4,'#ffffff');
-  const veil=Buffer.from(`<svg width="1080" height="1920" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#08070d" stop-opacity=".8"/><stop offset=".42" stop-color="#08070d" stop-opacity=".42"/><stop offset=".74" stop-color="#08070d" stop-opacity=".62"/><stop offset="1" stop-color="#08070d" stop-opacity=".94"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#shade)"/><rect x="177" y="354" width="726" height="1100" rx="40" fill="#08080c" fill-opacity=".6"/><rect x="192" y="340" width="696" height="1080" rx="36" fill="#1e1e22" stroke="#aaa7ab" stroke-width="3"/><text x="540" y="1389" text-anchor="middle" font-family="sans-serif" font-size="23" fill="#d8d2d4">kindle</text></svg>`);
+  const veil=Buffer.from(`<svg width="1080" height="1920" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#08070d" stop-opacity=".8"/><stop offset=".42" stop-color="#08070d" stop-opacity=".42"/><stop offset=".74" stop-color="#08070d" stop-opacity=".62"/><stop offset="1" stop-color="#08070d" stop-opacity=".94"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#shade)"/><rect x="165" y="300" width="630" height="925" rx="40" fill="#08080c" fill-opacity=".6"/><rect x="180" y="285" width="600" height="910" rx="36" fill="#1e1e22" stroke="#aaa7ab" stroke-width="3"/><text x="480" y="1170" text-anchor="middle" font-family="sans-serif" font-size="23" fill="#d8d2d4">kindle</text></svg>`);
   return sharp(background).composite([
     {input:veil},
-    {input:title.bytes,left:Math.round((1080-title.width)/2),top:115},
-    {input:screen,left:210,top:365},
+    {input:screen,left:205,top:310},
     // Opaque lower shade guarantees readable CTA against every scene and cover palette.
-    {input:Buffer.from(`<svg width="1080" height="220" xmlns="http://www.w3.org/2000/svg"><rect width="1080" height="220" rx="16" fill="#100e16" fill-opacity=".96"/></svg>`),left:0,top:1460},
-    {input:cta.bytes,left:Math.round((1080-cta.width)/2),top:1490},
+    {input:Buffer.from(`<svg width="1080" height="220" xmlns="http://www.w3.org/2000/svg"><rect width="1080" height="220" rx="16" fill="#100e16" fill-opacity=".96"/></svg>`),left:0,top:1230},
+    {input:cta.bytes,left:Math.round((960-cta.width)/2),top:1260},
   ]).jpeg({quality:94}).toBuffer();
 }
 export async function renderSceneVideo(
