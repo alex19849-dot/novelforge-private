@@ -91,10 +91,10 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
         if(failureError) throw new Error('Previous artwork failures could not be checked.');
         tasks=[...groups.values()].map((group,ordinal)=>{
           const first=group[0];
-          const keepOriginal=Boolean(first.book_slug)&&previousFailures.some(task=>{
+          const keepOriginal=Boolean(first.book_slug)&&(first.post_type==='book_promotion'||first.post_type==='new_release'||previousFailures.some(task=>{
             const previous=task.request?.posts?.[0];
             return previous?.campaign_id===first.campaign_id&&previous.creative_brief===first.creative_brief&&((previous.platform==='tiktok'||previous.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube'))&&isImageModerationFailure(task.result?.provider_diagnostic??{});
-          });
+          }));
           return {ordinal,request:{posts:group,...(keepOriginal?{asset_mode:'original_cover_overlay'}:{})}};
         });
         if(!tasks.length) return jobJson({ok:true,message:'There is no missing AI media in this window.',status:'completed'});
