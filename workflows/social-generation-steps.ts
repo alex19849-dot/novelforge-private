@@ -22,6 +22,7 @@ import { compositeOriginalCover, originalCoverBackgroundPrompt, originalCoverByt
 
 import type {StrategyAssignment,StrategySettings,LearningReport} from '../lib/social-strategy';
 import {learnedPostingHours} from '../lib/social-strategy';
+import {verifyFinishedArtwork,ARTWORK_QUALITY_VERSION} from '../lib/social-artwork-quality';
 import {judgeCreative,CREATIVE_GATE_VERSION} from '../lib/social-creative-gate';
 import {repairCampaign} from '../lib/social-campaign-repair';
 import {validateStrategyCopy} from '../lib/social-strategy-validation';
@@ -111,7 +112,7 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
     // Reuse a completed feed/portrait asset when another platform still needs it.
     const {data:existing,error}=await db.from('social_posts').select('*').eq('user_id',job.user_id).eq('campaign_id',first.campaign_id).neq('status','cancelled').not('media_path','is',null);
     if(error) throw new FatalError('Existing artwork could not be checked.');
-    const match=(existing as CalendarPost[]).find(p=>(first.platform!=='youtube'||p.content_metadata?.video_overlay_version===VIDEO_OVERLAY_VERSION)&&p.content_metadata?.creative_media_gate===CREATIVE_GATE_VERSION&&p.content_metadata?.artwork_asset_policy===ARTWORK_ASSET_POLICY_VERSION&&p.book_slug===first.book_slug&&p.media_type===first.planned_media_type&&p.creative_brief===first.creative_brief&&((p.platform==='tiktok'||p.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube')));
+    const match=(existing as CalendarPost[]).find(p=>(first.platform!=='youtube'||p.content_metadata?.video_overlay_version===VIDEO_OVERLAY_VERSION)&&(first.platform==='youtube'||p.content_metadata?.artwork_quality_version===ARTWORK_QUALITY_VERSION)&&p.content_metadata?.creative_media_gate===CREATIVE_GATE_VERSION&&p.content_metadata?.artwork_asset_policy===ARTWORK_ASSET_POLICY_VERSION&&p.book_slug===first.book_slug&&p.media_type===first.planned_media_type&&p.creative_brief===first.creative_brief&&((p.platform==='tiktok'||p.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube')));
     if(match) { await attachMedia(job,task,match.media_path!,match.quality_notes??'',match.media_type!); return null; }
     const book=first.book_slug?job.config.books.find(b=>b.slug===first.book_slug)!:generalReaderBook();
     request={model:'gpt-6-astra',background:true,store:true,reasoning:{effort:'low'},max_output_tokens:1000,
@@ -167,7 +168,7 @@ async function attachMedia(job:Job,task:Task,path:string,notes:string,mediaType?
   const db=jobAdmin();let saved=0;
   for(const post of task.request.posts!) {
     // Optimistic version checks protect edits, approvals and reschedules made while AI runs.
-    const {data,error}=await db.from('social_posts').update({media_path:path,media_type:mediaType??post.planned_media_type,planned_media_type:mediaType??post.planned_media_type,quality_notes:notes,content_metadata:{...post.content_metadata,artwork_asset_policy:ARTWORK_ASSET_POLICY_VERSION,creative_media_gate:CREATIVE_GATE_VERSION,...(path.endsWith('-cinematic.mp4')?{video_overlay_version:VIDEO_OVERLAY_VERSION}:{}),includes_cover:Boolean(post.book_slug&&(path.endsWith('-cinematic.mp4')||(['book_promotion','new_release'].includes(post.post_type)||task.request.asset_mode==='original_cover_overlay')))}}).eq('id',post.id).eq('user_id',job.user_id).eq('version',post.version).eq('status','draft').is('media_path',null).select('id');
+    const {data,error}=await db.from('social_posts').update({media_path:path,media_type:mediaType??post.planned_media_type,planned_media_type:mediaType??post.planned_media_type,quality_notes:notes,content_metadata:{...post.content_metadata,artwork_asset_policy:ARTWORK_ASSET_POLICY_VERSION,creative_media_gate:CREATIVE_GATE_VERSION,...(!path.endsWith('-cinematic.mp4')?{artwork_quality_version:ARTWORK_QUALITY_VERSION}:{}),...(path.endsWith('-cinematic.mp4')?{video_overlay_version:VIDEO_OVERLAY_VERSION}:{}),includes_cover:Boolean(post.book_slug&&(path.endsWith('-cinematic.mp4')||(['book_promotion','new_release'].includes(post.post_type)||task.request.asset_mode==='original_cover_overlay')))}}).eq('id',post.id).eq('user_id',job.user_id).eq('version',post.version).eq('status','draft').is('media_path',null).select('id');
     if(error) throw new SafeSocialRetry('Generated artwork could not be attached.');
     saved+=data.length;
   }
@@ -250,6 +251,7 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
       }
     }
     try {assertVerifiedArtwork(inspection.qualityCheck);} catch(error){throw new FatalError(error instanceof Error?error.message:'Artwork asset check failed.');}
+    if(inspection.qualityCheck.decision!=='pass')throw new FatalError('Artwork rejected: '+inspection.qualityCheck.summary+' No artwork accepted.');
     if(task.request.asset_mode==='original_cover_overlay'||['book_promotion','new_release'].includes(first.post_type)) artworkSource=Buffer.from(await compositeOriginalCover(artworkSource,await originalCoverBytes(book.coverUrl),(first.platform==='tiktok'||first.platform==='youtube')));
     const video=first.planned_media_type==='video';
     const track=video?chooseSocialTrack(first.campaign_id,first.post_type):null;
@@ -261,11 +263,19 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
     if(listError) throw new SafeSocialRetry('Media storage could not be checked.');
     if(!files.some(f=>f.name===file)) {
       const media=await renderSocialMedia(artworkSource,(first.platform==='tiktok'||first.platform==='youtube'),video,'contain',track?await socialTrackAudio(track):undefined);
+      if(!video){
+        const coverExpected=Boolean(first.book_slug&&(task.request.asset_mode==='original_cover_overlay'||['book_promotion','new_release'].includes(first.post_type)));
+        if(task.result.finished_artwork_quality!==ARTWORK_QUALITY_VERSION){
+          try{await verifyFinishedArtwork(ai(),media,first.creative_brief??'',first.platform==='tiktok'||first.platform==='youtube',coverExpected,book.title);}catch(error){throw new FatalError(error instanceof Error?error.message:'Finished artwork quality failed.');}
+          const {error:qualityError}=await db.from('social_generation_tasks').update({result:{...task.result,inspection,finished_artwork_quality:ARTWORK_QUALITY_VERSION}}).eq('id',taskId).eq('user_id',job.user_id);
+          if(qualityError)throw new FatalError('Artwork review could not be saved; no artwork accepted.');
+        }
+      }
       if(media.length>50*1024*1024) throw new FatalError('This media exceeds the 50 MB storage limit.');
       const {error}=await db.storage.from('social-media').upload(path,media,{contentType:extension==='mp4'?'video/mp4':'image/jpeg',upsert:false});
       if(error&&error.statusCode!=='409') throw new SafeSocialRetry('The generated media could not be uploaded. Retrying the same saved image.');
     }
-    const notes=inspection.qualityCheck.decision==='review'?inspection.qualityCheck.summary:'';
+    const notes='';
     await attachMedia(job,task,path,notes,video?'video':'image');
   }
 }

@@ -1,3 +1,4 @@
+import {ARTWORK_QUALITY_STANDARD} from './social-artwork-quality';
 import { creativePolicy } from './social-creative-policy';
 import {ARTWORK_ASSET_RULES,assertVerifiedArtwork} from './social-asset-policy';
 import {ROMANCE_STYLE} from './social-romance-style';
@@ -437,7 +438,8 @@ export async function inspectPoster(
                 ? "This is hook or reader-engagement artwork. No cover should be drawn. When absent, score coverFidelity as 100 (not applicable)."
                 : "This campaign uses title-and-author typography with story-led imagery. No generated cover or physical product is allowed. When absent, coverFidelity is 100 (not applicable).",
               !book.title ? "Mark review if the artwork is generic lifestyle photography, a passive portrait, ordinary chores, or fails to communicate the exact reader joke, choice or debate. Explain the creative failure in the summary." : "",
-               "Mark review when any score is below 70, when text is clipped or too small for a phone, when a book-specific concept lacks recognizable romantic character imagery, or when anatomy is visibly distorted, romantic interactions look stiff or unnatural, the brief calls for people-free imagery but figures appear, or generic paired-prop still lifes, corporate layouts or unreadable decorative lettering appear. Keep the summary under 240 characters.",
+               ARTWORK_QUALITY_STANDARD,
+               "Mark review when any score is below 80, when text is clipped or too small for a phone, when a book-specific concept lacks recognizable romantic character imagery, or when anatomy is visibly distorted, romantic interactions look stiff or unnatural, the brief calls for people-free imagery but figures appear, or generic paired-prop still lifes, corporate layouts or unreadable decorative lettering appear. Keep the summary under 240 characters.",
               "Also write the finished social post that accompanies this artwork. Create an engaging hook title and natural caption with relevant hashtags. For general reader entertainment, do not add a book sales call to action.",
               "Create a motion map for animating this exact finished poster without redrawing it. All coordinates must be normalized from 0 to 1 and describe top-left x, top-left y, width and height on the finished poster.",
               "Mark the main book-specific photographic object or scene as the hero region, or the genuine cover only if one is actually present. Mark the visible promotional hook, each separate trope treatment, the main CTA, website and any visually useful detail as separate regions only when actually visible.",
@@ -468,7 +470,7 @@ export async function inspectPoster(
       .filter((tag) => tag.length > 1);
     return {
       qualityCheck: {
-        decision: parsed.decision === "pass" && parsed.assetIntegrity === "pass" && [parsed.promptAdherence,parsed.legibility,parsed.coverFidelity].every(value=>score(value)>=70) ? "pass" : "review",
+        decision: parsed.decision === "pass" && parsed.assetIntegrity === "pass" && [parsed.promptAdherence,parsed.legibility,parsed.coverFidelity].every(value=>score(value)>=80) ? "pass" : "review",
         assetIntegrity: parsed.assetIntegrity === "pass" ? "pass" : parsed.assetIntegrity === "reject" ? "reject" : "unverified",
         assetIssues: cleanString(parsed.assetIssues,500),
         summary: cleanString(parsed.summary, 240) || "The automatic inspection could not provide a useful summary.",

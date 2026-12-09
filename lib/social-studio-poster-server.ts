@@ -1,4 +1,5 @@
 import "server-only";
+import {verifyFinishedArtwork} from "./social-artwork-quality";
 import { assertCollageTypography } from "./social-poster-collage";
 import OpenAI from "openai";
 import { createHash, randomUUID } from "node:crypto";
@@ -369,6 +370,8 @@ export async function renderStudioPoster(
           "The generated media could not be saved. Check progress before retrying.",
         );
     }
+    if(feed)await verifyFinishedArtwork(ai,feed,hook,false,true,reviewed.book.title);
+    if(portrait)await verifyFinishedArtwork(ai,portrait,hook,true,true,reviewed.book.title);
     if (feed) await upload(feedPath, feed, "image/jpeg");
     if (portrait) {
       await upload(portraitPath, portrait, "image/jpeg");
