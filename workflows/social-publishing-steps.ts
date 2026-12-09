@@ -60,7 +60,7 @@ export async function publishingTick(owner:string,lease:string,generation:number
     const {data:pending,error:pendingError}=await db.from('social_publications').select('*').eq('user_id',owner).in('state',['submitting','accepted','uncertain']).lte('next_check_at',now).order('next_check_at').limit(6);
     if(pendingError) throw new Error('The publishing history could not be loaded.');
     for(const item of pending) await reconcile(item,settings.channels);
-    const {data:due,error:dueError}=await db.from('social_posts').select('*').eq('user_id',owner).eq('status','approved').in('platform',Object.keys(settings.channels)).lte('scheduled_at',now).order('scheduled_at').limit(6);
+    const {data:due,error:dueError}=await db.from('social_posts').select('*').eq('user_id',owner).eq('status','approved').in('platform',Object.keys(settings.channels).filter(platform=>platform!=='instagram')).lte('scheduled_at',now).order('scheduled_at').limit(6);
     if(dueError) throw new Error('Approved posts could not be loaded.');
     // Refresh connection health only when work is due, not during every idle tick.
     if(due.length&&Date.now()-Date.parse(settings.connection_checked_at??'2000-01-01')>6*60*60_000) {
@@ -95,7 +95,7 @@ export async function publishingTick(owner:string,lease:string,generation:number
         await result(item,type==='retry'?'retry':type==='rejected'?'failed':'uncertain',{error:error instanceof Error?error.message:'The Buffer response could not be confirmed.',delay:error instanceof BufferPublishError?error.retryAfter:120});
       }
     }
-    const {data:future,error:futureError}=await db.from('social_posts').select('scheduled_at').eq('user_id',owner).eq('status','approved').in('platform',Object.keys(settings.channels)).gt('scheduled_at',now).order('scheduled_at').limit(1);
+    const {data:future,error:futureError}=await db.from('social_posts').select('scheduled_at').eq('user_id',owner).eq('status','approved').in('platform',Object.keys(settings.channels).filter(platform=>platform!=='instagram')).gt('scheduled_at',now).order('scheduled_at').limit(1);
     const {data:checks,error:checksError}=await db.from('social_publications').select('next_check_at').eq('user_id',owner).in('state',['submitting','accepted','uncertain']).not('next_check_at','is',null).order('next_check_at').limit(1);
     if(futureError||checksError) throw new Error('The next publishing time could not be checked.');
     const times=[...retryTimes,...[future[0]?.scheduled_at,checks[0]?.next_check_at].filter(Boolean).map(time=>Date.parse(time))];
