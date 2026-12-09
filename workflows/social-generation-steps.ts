@@ -150,7 +150,7 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
     catch { throw new FatalError('The AI returned incomplete content for this batch. Other saved batches are kept.'); }
     let strategyCopies:ReturnType<typeof validateStrategyCopy>|null=null;
     if(job.config.strategy){
-      const {data:history,error}=await db.from('social_posts').select('platform,title,caption,campaign_id').eq('user_id',job.user_id).neq('status','cancelled').order('created_at',{ascending:false}).limit(180);
+      const {data:history,error}=await db.from('social_posts').select('platform,title,caption,campaign_id,creative_brief,content_metadata').eq('user_id',job.user_id).neq('status','cancelled').order('created_at',{ascending:false}).limit(180);
       if(error)throw new Error('Recent content could not be checked.');
       try{strategyCopies=validateStrategyCopy(days,task.request.assignments!,job.config.books,job.config.strategy.settings,history.filter(p=>!days.some(day=>p.campaign_id===campaignId(taskId,day.dayIndex))) as CalendarPost[]);}catch(error){throw new FatalError(error instanceof Error?error.message:'Content labels could not be validated.');}
     }
@@ -183,7 +183,14 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
       throw new FatalError(noImageMessage(response));
     }
     let artworkSource=Buffer.from(image.result,'base64');
-    const inspection=await inspectPoster(`data:image/jpeg;base64,${artworkSource.toString('base64')}`,{...book,author:'Marlow Quinn'},first.platform,first.creative_brief!,first.post_type);
+    let inspection=task.result.inspection as Awaited<ReturnType<typeof inspectPoster>>|undefined;
+    if(!inspection){
+      inspection=await inspectPoster(`data:image/jpeg;base64,${artworkSource.toString('base64')}`,{...book,author:'Marlow Quinn'},first.platform,first.creative_brief!,first.post_type);
+      if(inspection.qualityCheck.assetIntegrity!=='unverified'){
+        const {error:inspectionError}=await db.from('social_generation_tasks').update({result:{...task.result,inspection}}).eq('id',taskId).eq('user_id',job.user_id);
+        if(inspectionError)throw new FatalError('Artwork inspection completed but could not be saved. No automatic paid reinspection was attempted.');
+      }
+    }
     try {assertVerifiedArtwork(inspection.qualityCheck);} catch(error){throw new FatalError(error instanceof Error?error.message:'Artwork asset check failed.');}
     if(task.request.asset_mode==='original_cover_overlay') artworkSource=Buffer.from(await compositeOriginalCover(artworkSource,await originalCoverBytes(book.coverUrl),(first.platform==='tiktok'||first.platform==='youtube')));
     const video=(first.platform==='tiktok'||first.platform==='youtube')||first.planned_media_type==='video';
