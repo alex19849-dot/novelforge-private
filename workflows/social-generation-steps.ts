@@ -1,3 +1,4 @@
+import {finishCinematicVideo} from '../lib/social-video-finish';
 import {submitSocialVideo,pollSocialVideo,downloadSocialVideo} from '../lib/social-video-provider';
 import {SafeSocialRetry} from '../lib/social-recovery';
 import {ARTWORK_ASSET_POLICY_VERSION,assertVerifiedArtwork} from '../lib/social-asset-policy';
@@ -140,7 +141,7 @@ async function attachMedia(job:Job,task:Task,path:string,notes:string,mediaType?
   const db=jobAdmin();let saved=0;
   for(const post of task.request.posts!) {
     // Optimistic version checks protect edits, approvals and reschedules made while AI runs.
-    const {data,error}=await db.from('social_posts').update({media_path:path,media_type:mediaType??post.planned_media_type,planned_media_type:mediaType??post.planned_media_type,quality_notes:notes,content_metadata:{...post.content_metadata,artwork_asset_policy:ARTWORK_ASSET_POLICY_VERSION,includes_cover:Boolean(!path.endsWith('-cinematic.mp4')&&post.book_slug&&(['book_promotion','new_release'].includes(post.post_type)||task.request.asset_mode==='original_cover_overlay'))}}).eq('id',post.id).eq('user_id',job.user_id).eq('version',post.version).eq('status','draft').is('media_path',null).select('id');
+    const {data,error}=await db.from('social_posts').update({media_path:path,media_type:mediaType??post.planned_media_type,planned_media_type:mediaType??post.planned_media_type,quality_notes:notes,content_metadata:{...post.content_metadata,artwork_asset_policy:ARTWORK_ASSET_POLICY_VERSION,includes_cover:Boolean(post.book_slug&&(path.endsWith('-cinematic.mp4')||(['book_promotion','new_release'].includes(post.post_type)||task.request.asset_mode==='original_cover_overlay')))}}).eq('id',post.id).eq('user_id',job.user_id).eq('version',post.version).eq('status','draft').is('media_path',null).select('id');
     if(error) throw new SafeSocialRetry('Generated artwork could not be attached.');
     saved+=data.length;
   }
@@ -156,7 +157,11 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
     const {data:files,error:listError}=await db.storage.from('social-media').list(directory,{search:file,limit:1});
     if(listError)throw new SafeSocialRetry('Video storage could not be checked.');
     if(!files.some(f=>f.name===file)){
-      const video=await downloadSocialVideo(responseId);
+      const raw=await downloadSocialVideo(responseId);
+      const first=task.request.posts![0];const book=job.config.books.find(b=>b.slug===first.book_slug);
+      const track=chooseSocialTrack(first.campaign_id,first.post_type);
+      const video=await finishCinematicVideo(raw,first.title,book?await originalCoverBytes(book.coverUrl):null,book?(book.kindleUnlimited?'Available on Kindle Unlimited':'Discover on Amazon'):'Tell us in the comments',await socialTrackAudio(track));
+      if(video.length>50*1024*1024)throw new FatalError('Finished video exceeds storage limit.');
       const {error}=await db.storage.from('social-media').upload(path,video,{contentType:'video/mp4',upsert:false});
       if(error&&String(error.statusCode)!=='409')throw new SafeSocialRetry('Video upload could not be completed.');
     }
