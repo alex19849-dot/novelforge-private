@@ -61,7 +61,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
       if(kind==='plan') {
         if(date<londonDate()) return jobJson({error:'Choose today or a future start date.'},400);
         const platforms=[...new Set<SocialPlatform>(Array.isArray(body.platforms)?body.platforms.filter((v:unknown)=>SOCIAL_PLATFORMS.includes(v as SocialPlatform)):[])];
-        if(platforms.includes('youtube')&&!process.env.OPENROUTER_API_KEY) return jobJson({error:'YouTube video generation requires the OpenRouter API key.'},400);
+
         if(!platforms.length) return jobJson({error:'Choose at least one platform.'},400);
         plannedTime(date,days-1,platforms[0]);
         const books=allBooks.filter(b=>!slugs.length||slugs.includes(b.slug));
@@ -84,7 +84,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
       } else {
         const {data:rows,error}=await admin.from('social_posts').select('*').eq('user_id',user.id).eq('status','draft').is('media_path',null).not('planned_media_type','is',null).gte('scheduled_at',londonSchedule(date,'00:00')).lt('scheduled_at',londonSchedule(addDays(date,days),'00:00')).order('scheduled_at');
         if(error) throw new Error('Your saved posts could not be loaded.');
-        const selected=(rows as CalendarPost[]).filter(p=>!body.postId||p.id===body.postId).map(p=>({...p,planned_media_type:p.platform==='youtube'?'video' as const:'image' as const}));
+        const selected=(rows as CalendarPost[]).filter(p=>!body.postId||p.id===body.postId).map(p=>({...p,planned_media_type:(p.platform==='youtube'||p.platform==='tiktok')?'video' as const:'image' as const}));
         const groups=new Map<string,CalendarPost[]>();
         for(const post of selected){
           if(!post.creative_brief?.trim()) return jobJson({error:'Add an AI creative brief to each selected draft first.'},400);
@@ -104,7 +104,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
             const previous=task.request?.posts?.[0];
             return previous?.campaign_id===first.campaign_id&&previous.creative_brief===first.creative_brief&&((previous.platform==='tiktok'||previous.platform==='youtube'))===((first.platform==='tiktok'||first.platform==='youtube'))&&isImageModerationFailure(task.result?.provider_diagnostic??{});
           }));
-          const prior=previousFailures.find(t=>!t.request?.music&&sameMediaDrafts(group,t.request?.posts)&&Boolean(t.response_id||t.result?.submission_started));
+          const prior=previousFailures.find(t=>!t.request?.music&&!String(t.response_id??'').startsWith('or-video:')&&!(t.result?.video_lines)&&sameMediaDrafts(group,t.request?.posts)&&Boolean(t.response_id||t.result?.submission_started));
           if(prior&& !isImageModerationFailure(prior.result?.provider_diagnostic??{})){
             return {ordinal,request:{posts:group,...(prior.request.asset_mode?{asset_mode:prior.request.asset_mode}:{})},response_id:prior.response_id??null,result:(()=>{const recovered={...prior.result}; delete recovered.video_quality_rejection; return recovered;})()};
           }
