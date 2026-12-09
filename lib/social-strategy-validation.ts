@@ -4,10 +4,10 @@ import type {AiDay,PlanBook} from './social-planner';
 import type {CalendarPost,SocialPlatform} from './social-calendar';
 export const HOOK_TYPES=['premise','forbidden','jealousy','possessive','emotional','comic','curiosity','reader_opinion','relatable','choice','romantic','spicy','rivalry','other'] as const;
 export type StrategyCopy={creativeBrief:string;hookType:string;topic:string;factAnchors:string[]};
-export function validateStrategyCopy(days:AiDay[],assignments:StrategyAssignment[],books:PlanBook[],settings:StrategySettings,recent:Pick<CalendarPost,'platform'|'caption'|'title'>[]){
+export function validateStrategyCopy(days:AiDay[],assignments:StrategyAssignment[],books:PlanBook[],settings:StrategySettings,recent:(Pick<CalendarPost,'platform'|'caption'|'title'>&Partial<Pick<CalendarPost,'creative_brief'|'content_metadata'>>)[]){
  const checked=new Map<string,{metadata:ContentMetadata;brief:string;book:PlanBook|null;postType:string}>();
  const prior=[...recent];
- const concepts:{day:number;topic:string;brief:string}[]=[];
+ const concepts:{day:number;topic:string;brief:string}[]=recent.map(p=>({day:-1,topic:typeof p.content_metadata?.topic==='string'?p.content_metadata.topic:'',brief:p.creative_brief??''}));
  const shared=new Map<string,{brief:string;hook:string;topic:string}>();
  for(const day of days){
   const assignment=assignments.find(a=>a.dayIndex===day.dayIndex);
