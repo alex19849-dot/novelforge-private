@@ -7,6 +7,7 @@ export type StrategyCopy={creativeBrief:string;hookType:string;topic:string;fact
 export function validateStrategyCopy(days:AiDay[],assignments:StrategyAssignment[],books:PlanBook[],settings:StrategySettings,recent:Pick<CalendarPost,'platform'|'caption'|'title'>[]){
  const checked=new Map<string,{metadata:ContentMetadata;brief:string;book:PlanBook|null;postType:string}>();
  const prior=[...recent];
+ const concepts:{day:number;topic:string;brief:string}[]=[];
  const shared=new Map<string,{brief:string;hook:string;topic:string}>();
  for(const day of days){
   const assignment=assignments.find(a=>a.dayIndex===day.dayIndex);
@@ -25,7 +26,12 @@ export function validateStrategyCopy(days:AiDay[],assignments:StrategyAssignment
    if(prior.some(previous=>previous.platform===copy.platform&&tooSimilar(copy.caption,previous.caption)))throw Error('This batch repeats a recent caption or opening. Other saved batches are kept.');
    prior.push(copy);
    const key=[day.dayIndex,plan.family,plan.book,plan.visual].join(':');
-   const concept=shared.get(key)??{brief:detail.creativeBrief,hook:detail.hookType,topic:detail.topic};shared.set(key,concept);
+   const concept=shared.get(key)??{brief:detail.creativeBrief,hook:detail.hookType,topic:detail.topic};
+   if(!shared.has(key)){
+    if(concepts.some(c=>c.day!==day.dayIndex&&(tooSimilar(c.topic,concept.topic)||tooSimilar(c.brief,concept.brief))))throw Error('This batch repeats a creative topic or visual brief on another day. No artwork was generated for this batch.');
+    concepts.push({day:day.dayIndex,topic:concept.topic,brief:concept.brief});
+   }
+   shared.set(key,concept);
    checked.set(day.dayIndex+':'+copy.platform,{book:book??null,postType:plan.postType,brief:`Layout: ${plan.visual}. ${concept.brief}${plan.family==='book_promotion'?' Use exact book-title and author typography in the romantic scene. No physical book, device mockup or generated cover.':' No book cover, Kindle/device, book-sales footer or sales CTA. Original social text, never attribute it as a book extract.'}`,metadata:{version:2,origin:'planned_v2',family:plan.family,objective:plan.family==='book_promotion'?'conversion':'discovery',hook_type:concept.hook,visual_type:plan.visual,caption_style:plan.captionStyle,includes_question:copy.caption.includes('?')||concept.brief.includes('?'),includes_cover:false,book_specific:Boolean(book),topic:concept.topic,fact_anchors:detail.factAnchors,attribution:plan.family==='original_quote'?'original_social_line':'none'}});
   }
  }
