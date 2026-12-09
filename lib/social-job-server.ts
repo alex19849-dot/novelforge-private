@@ -60,6 +60,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
       if(kind==='plan') {
         if(date<londonDate()) return jobJson({error:'Choose today or a future start date.'},400);
         const platforms=[...new Set<SocialPlatform>(Array.isArray(body.platforms)?body.platforms.filter((v:unknown)=>SOCIAL_PLATFORMS.includes(v as SocialPlatform)):[])];
+        if(platforms.includes('youtube')) return jobJson({error:'YouTube Shorts require video. Use your existing video drafts or upload an MP4 manually; new automated campaigns are image-only.'},400);
         if(!platforms.length) return jobJson({error:'Choose at least one platform.'},400);
         plannedTime(date,days-1,platforms[0]);
         const books=allBooks.filter(b=>!slugs.length||slugs.includes(b.slug));
@@ -82,7 +83,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
       } else {
         const {data:rows,error}=await admin.from('social_posts').select('*').eq('user_id',user.id).eq('status','draft').is('media_path',null).not('planned_media_type','is',null).gte('scheduled_at',londonSchedule(date,'00:00')).lt('scheduled_at',londonSchedule(addDays(date,days),'00:00')).order('scheduled_at');
         if(error) throw new Error('Your saved posts could not be loaded.');
-        const selected=(rows as CalendarPost[]).filter(p=>!body.postId||p.id===body.postId);
+        const selected=(rows as CalendarPost[]).filter(p=>p.platform!=='youtube'&&(!body.postId||p.id===body.postId)).map(p=>({...p,planned_media_type:'image' as const}));
         const groups=new Map<string,CalendarPost[]>();
         for(const post of selected){
           if(!post.creative_brief?.trim()) return jobJson({error:'Add an AI creative brief to each selected draft first.'},400);
