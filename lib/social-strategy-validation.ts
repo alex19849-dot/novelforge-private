@@ -5,6 +5,19 @@ import type {AiDay,PlanBook} from './social-planner';
 import type {CalendarPost,SocialPlatform} from './social-calendar';
 export const HOOK_TYPES=['premise','forbidden','jealousy','possessive','emotional','comic','curiosity','reader_opinion','relatable','choice','romantic','spicy','rivalry','other'] as const;
 export type StrategyCopy={creativeBrief:string;hookType:string;topic:string;factAnchors:string[];excerpt?:string;excerptChapterId?:string};
+// Accept only literal source evidence, normalizing typography and whitespace rather than rejecting
+// otherwise identical catalogue quotes. Semantic grounding remains independently reviewed.
+export function normalizedFact(value:string){return value.normalize('NFKC').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[‐‑‒–—]/g,'-').replace(/\s+/g,' ').trim().toLowerCase();}
+export function factMatches(anchor:unknown,book:PlanBook){
+ if(typeof anchor!=='string')return false;
+ const a=normalizedFact(anchor);
+ if(a.length<4||a.length>500)return false;
+ return book.tropes.some(t=>normalizedFact(t)===a)||(a.length>=12&&normalizedFact(book.blurb).includes(a));
+}
+export function sourceFactOptions(book:PlanBook){
+ const phrases=book.blurb.split(/(?<=[.!?])\s+|\n+/).map(v=>v.trim()).filter(v=>v.length>=12&&v.length<=500);
+ return [...new Set([...book.tropes.filter(v=>v.trim().length>=4&&v.length<=500),...phrases])];
+}
 export function validateStrategyCopy(days:AiDay[],assignments:StrategyAssignment[],books:PlanBook[],settings:StrategySettings,recent:(Pick<CalendarPost,'platform'|'caption'|'title'>&Partial<Pick<CalendarPost,'creative_brief'|'content_metadata'>>)[]){
  const checked=new Map<string,{metadata:ContentMetadata;brief:string;book:PlanBook|null;postType:string}>();
  const prior=[...recent];
@@ -20,8 +33,7 @@ export function validateStrategyCopy(days:AiDay[],assignments:StrategyAssignment
    if(typeof detail.creativeBrief!=='string'||!detail.creativeBrief.trim()||detail.creativeBrief.length>3500||!HOOK_TYPES.includes(detail.hookType as typeof HOOK_TYPES[number])||typeof detail.topic!=='string'||!detail.topic.trim()||detail.topic.length>180||!Array.isArray(detail.factAnchors)||detail.factAnchors.length>6)throw Error('The AI returned incomplete content labels.');
    const book=plan.book?books.find(b=>b.slug===plan.book):null;
    if(plan.book&&!book)throw Error('The assigned book is missing.');
-   const facts=book?[book.blurb,...book.tropes].join('\n').toLowerCase():'';
-   if(book&&!detail.factAnchors.length||detail.factAnchors.some(anchor=>typeof anchor!=='string'||anchor.trim().length<4||anchor.length>500||anchor.trim().length<12&&!book?.tropes.some(t=>t.toLowerCase()===anchor.toLowerCase().trim())||!facts.includes(anchor.toLowerCase().trim()))||!book&&detail.factAnchors.length)throw Error('A book claim has no matching source fact. Review this batch before regenerating.');
+   if(book?(!detail.factAnchors.length||detail.factAnchors.some(anchor=>!factMatches(anchor,book))):detail.factAnchors.length>0)throw Error('A book claim has no matching source fact. Review this batch before regenerating.');
    const excerpt=detail.excerpt||detail.excerptChapterId?verifiedExcerpt(book?.excerpts,detail.excerpt??'',detail.excerptChapterId??''):null;
    if((detail.excerpt||detail.excerptChapterId)&&(!excerpt||!copy.caption.includes(excerpt.text)||!['book_hook','relationship_hook'].includes(plan.family)))throw Error('The manuscript quotation did not match its source chapter exactly.');
    const text=[copy.title,copy.caption,detail.creativeBrief,detail.topic].join('\n');

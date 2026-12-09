@@ -229,7 +229,7 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
       const repaired=await repairCampaign(ai(),days,task.request.assignments!,job.config.books,job.config.strategy.settings,prior,job.config.platforms);
       days=repaired.days;strategyCopies=repaired.accepted;
       if(repaired.failures.length)console.warn('Social campaign skipped invalid posts',repaired.failures);
-      if(!days.length)throw new FatalError('No fresh concepts passed review after two automatic rewrites. No artwork requested.');
+      if(!days.length)throw new FatalError('No concept passed review: '+repaired.failures.join('; ').slice(0,400)+'. No artwork requested.');
 
     }
     for(const day of days) {
