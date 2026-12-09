@@ -1,3 +1,4 @@
+import { creativePolicy } from './social-creative-policy';
 import {ARTWORK_ASSET_RULES,assertVerifiedArtwork} from './social-asset-policy';
 import {ROMANCE_STYLE} from './social-romance-style';
 import OpenAI from "openai";
@@ -285,6 +286,7 @@ export function posterPrompt(
       ? "Compose a 2:3 master for a final static 9:16 TikTok image. The entire master is fitted without cropping. Keep the short headline and secondary typography inside generous margins and away from the right and bottom interface areas."
       : "Compose a 2:3 master for a final static 4:5 feed image. The entire master is fitted without cropping. Use generous margins and a clear focal point.",
     "APPROVED MARLOW QUINN VISUAL IDENTITY",
+    creativePolicy("poster"),
     ROMANCE_STYLE,
     ARTWORK_ASSET_RULES,
     "AUTHOR CONTROL",
@@ -293,7 +295,7 @@ export function posterPrompt(
     "Do not impose a gothic, sports, office, floral, dark, Kindle, trope-list or any other default style. Do not add a permanent footer, fixed icon row, standard heading position or repeated composition.",
     "Do not introduce irrelevant imagery. Every visible element must support the author's brief, the supplied cover or the verified book facts.",
     book.title?"BOOK-SPECIFIC CONTENT: exact title and author typography, no fabricated quotes.":"GENERAL READER CONTENT: no book attribution or sales footer. The social line is original, not an extract.",
-    "For book-specific posts identify the genuine book by exact title and author in readable typography. Do not generate a cover or book product. Title typography is intentional; do not redraw a cover.",
+    "For book-specific posts identify the genuine book by exact title and author only when a genuine cover is not already present and readable. Do not generate a cover or book product. Title typography is intentional; do not redraw a cover.",
     "DESIGN STANDARD",
     "Create professional contemporary BookTok and romance advertising artwork with strong visual hierarchy, confident scale, deliberate spacing, readable typography, depth and a clear reading order.",
     "Avoid corporate cards, dashboard boxes, tiny covers, generic icon rows, rigid left columns, excessive dead space, weak detached CTAs and flat template-like arrangements unless the author explicitly asks for one of those treatments.",

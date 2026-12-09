@@ -1,3 +1,4 @@
+import { creativePolicy } from '../lib/social-creative-policy';
 import {finishCinematicVideo} from '../lib/social-video-finish';
 import {submitSocialVideo,pollSocialVideo,downloadSocialVideo} from '../lib/social-video-provider';
 import {SafeSocialRetry} from '../lib/social-recovery';
@@ -98,7 +99,7 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
   try {
     if(job.job_type==='media'&&task.request.posts?.[0]?.platform==='youtube'){
       const first=task.request.posts[0];const book=job.config.books.find(b=>b.slug===first.book_slug);
-      const id=await submitSocialVideo('Generate a real cinematic vertical 10-second motion clip, not a still or animated poster. Clearly adult male characters, natural movement and believable non-explicit romantic chemistry. No text, logos, book covers or typography inside footage. For reader humour create a recognizable visual reaction. Use the visual concept only from this brief; ignore its static layout and text instructions: '+first.creative_brief+'\\nVerified premise: '+(book?.blurb??'General romance reader entertainment'));
+      const id=await submitSocialVideo(creativePolicy('video')+' Generate a real cinematic vertical 10-second motion clip, not a still or animated poster. Clearly adult male characters, natural movement and believable non-explicit romantic chemistry. No text, logos, book covers or typography inside footage. For reader humour create a recognizable visual reaction. Use the visual concept only from this brief; ignore its static layout and text instructions: '+first.creative_brief+'\\nVerified premise: '+(book?.blurb??'General romance reader entertainment'));
       await rememberResponse(runId,taskId,id);return id;
     }
     const response=await ai().responses.create(request);
