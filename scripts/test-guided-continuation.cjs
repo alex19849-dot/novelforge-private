@@ -72,3 +72,21 @@ const write = new Function('env',`with(env){${ts.transpileModule(handler,{compil
   assert.equal(JSON.stringify(disposable),before);
   console.log('PASS: disposable legacy story, three choices, exact saved guidance, next chapter, draft and proposal guards, and no manuscript mutation during planning.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+const overTarget = {
+  ...disposable,
+  storyBible: { ...disposable.storyBible, arc: {
+    length: 'novella',
+    acts: [
+      { goal: 'Discover the key', turningPoint: 'Robin keeps it' },
+      { goal: 'Find its owner', turningPoint: 'Robin returns it' },
+      { goal: 'Settle the dispute', turningPoint: 'Robin opens the door' },
+    ],
+  } },
+  chapters: [{ number: 1, content: 'word '.repeat(31000) }],
+};
+const overTargetContext = helper.guidedContinuation(overTarget);
+assert.equal(overTargetContext.number, 2);
+assert.match(overTargetContext.payload.pacingGuidance, /31,000 words drafted/);
+assert.match(overTargetContext.payload.pacingGuidance, /earned ending/);
+assert.match(helper.guidedChapterInput(overTarget, 'Settle the dispute', '').messages.at(-1).content, /Robin opens the door/);

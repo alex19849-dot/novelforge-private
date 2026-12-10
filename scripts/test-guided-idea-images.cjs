@@ -14,6 +14,7 @@ class FakeOpenAI {
       return { output_text: JSON.stringify(mode === 'ideas' ? {
         ideas: [1, 2, 3].map(i => ({ title: `Idea ${i}`, synopsis: `Two adults in story ${i} fall in love.`, distinction: `Distinct engine ${i}`, visualPrompt: `A fully clothed adult at location ${i}` })),
       } : {
+        acts: [1, 2, 3].map(i => ({ goal: `Act ${i} goal`, turningPoint: `Act ${i} turning point` })),
         relationship: 'Adult romance', setting: 'Chicago', characters: [1, 2].map(i => ({ name: i === 1 ? 'Alex Harper' : 'Ben Turner', description: `Adult character ${i}`, visualPrompt: `A clothed adult portrait ${i}` })),
         world: { label: 'Chicago', description: 'Urban setting', visualPrompt: 'A city street at dusk' },
       }) };
@@ -52,7 +53,7 @@ function load(file) {
 process.env.OPENAI_API_KEY = 'mock-only';
 const route = load('app/api/story-chat/guided/route.ts');
 const Flow = load('app/story-chat/components/GuidedFlow.tsx').default;
-const request = action => new Request('https://example.invalid/api/story-chat/guided', { method: 'POST', headers: { authorization: 'Bearer test', 'content-type': 'application/json' }, body: JSON.stringify({ action, storyId: 'story', request: 'A high-heat adult romance with intimate scenes', concept: { title: 'Chosen', synopsis: 'Two adults fall in love.' } }) });
+const request = action => new Request('https://example.invalid/api/story-chat/guided', { method: 'POST', headers: { authorization: 'Bearer test', 'content-type': 'application/json' }, body: JSON.stringify({ action, storyId: 'story', request: 'A short novel, a high-heat adult romance with intimate scenes', concept: { title: 'Chosen', synopsis: 'Two adults fall in love.' } }) });
 (async () => {
   const ideasResponse = await route.POST(request('ideas'));
   assert.equal(ideasResponse.status, 200, await ideasResponse.clone().text());
@@ -72,6 +73,8 @@ const request = action => new Request('https://example.invalid/api/story-chat/gu
   assert.equal(selectResponse.status, 200);
   const selected = await selectResponse.json();
   assert.equal(selected.assets.length, 3);
+  assert.equal(selected.bible.arc.length, 'short novel');
+  assert.equal(selected.bible.arc.acts.length, 3);
   assert.equal(selected.assets[0].imageUrl, '');
   assert(selected.bible.characters[0].includes('Adult character 1'));
 

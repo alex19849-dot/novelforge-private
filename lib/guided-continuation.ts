@@ -1,4 +1,5 @@
 import type { StoryState, StoryWorkspace } from "../app/story-chat/types";
+import { storyArcGuidance } from "./story-arc";
 import { memorySourceHash } from "./narrative-memory";
 
 export type GuidedFlowState = NonNullable<StoryState["guidedFlow"]>;
@@ -22,6 +23,7 @@ export function guidedContinuation(story: StoryWorkspace) {
     number, bible: story.storyBible, chapter: latest.content,
     memory: story.storyState.chapterLedger?.filter(entry => dirty === undefined || entry.chapterNumber < dirty).slice(-2),
     approvedGuidance,
+    pacingGuidance: storyArcGuidance(story.storyBible.arc, story.chapters),
   };
   return { number, approvedGuidance, payload, key: `${story.id}:${memorySourceHash(JSON.stringify(payload))}` };
 }
@@ -47,6 +49,7 @@ export function guidedChapterInput(story: StoryWorkspace, direction: string, ext
   const instruction = [
     `Write chapter ${number}.`,
     approved && `Follow the saved author-approved guidance below. It takes priority over the optional direction; retain its continuity, required beats and ending.\n${approved}`,
+    story.storyBible.arc && `Flexible pacing context (author direction and approved guidance take priority):\n${storyArcGuidance(story.storyBible.arc, story.chapters)}`,
     direction && `Direction: ${direction}`,
     extra && `Additional author guidance: ${extra}`,
     !direction && !approved && (number === 1 ? "Begin this story with an opening grounded in its characters and premise." : "Continue from the last accepted chapter, following the existing story plan and endpoint."),

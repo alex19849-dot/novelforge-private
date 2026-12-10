@@ -1,3 +1,4 @@
+import { requestedStoryLength, storyArcFrom, STORY_LENGTHS } from "../../../../lib/story-arc";
 import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
@@ -96,8 +97,9 @@ export async function POST(request: Request) {
         const bible = story.form as { characters?: unknown } | null;
         return list(bible?.characters, 40).map(entry => entry.split(":")[0]);
       })])].slice(0, 500);
-      const direction = `Develop this chosen MM romance in one step, no questionnaire. Return {"relationship":"","subgenre":"","setting":"","pov":"","heatLevel":"","burnPacing":"","tropes":[""],"notes":[""],"characters":[{"name":"","description":"","visualPrompt":""},{"name":"","description":"","visualPrompt":""}],"world":{"label":"","description":"","visualPrompt":""}}. Exactly two distinct adult leads, with different voices, drives and ways of behaving. Believable varied full names, including surnames; avoid reused first names and surnames from prior books. Never default to Blackthorn or Mercer. Real-world places where suitable, plausible fictional places otherwise. Do not preplan chapters or decide the whole plot. Their descriptions and setting become a working Story Bible. Visual prompts describe a fully clothed adult character or an atmospheric setting, never sexual activity; the Bible can retain the author's requested heat.`;
-      let result = await modelJson(openai, direction, { title, synopsis, authorRequest: words(body.request), priorNames });
+      const length = requestedStoryLength(words(body.request)) ?? "novel";
+      const direction = `Develop this chosen MM romance in one step, no questionnaire. Return {"relationship":"","subgenre":"","setting":"","pov":"","heatLevel":"","burnPacing":"","tropes":[""],"notes":[""],"acts":[{"goal":"","turningPoint":""}],"characters":[{"name":"","description":"","visualPrompt":""},{"name":"","description":"","visualPrompt":""}],"world":{"label":"","description":"","visualPrompt":""}}. Exactly two distinct adult leads, with different voices, drives and ways of behaving. Believable varied full names, including surnames; avoid reused first names and surnames from prior books. Never default to Blackthorn or Mercer. Real-world places where suitable, plausible fictional places otherwise. Supply exactly three flexible acts for the requested format. For each, give a concrete story-specific goal and a decisive turning point. Act 1 sets up the premise and ends in a choice that changes the relationship or stakes. Act 2 develops both arcs and ends in a consequential choice or complication. Act 3 pays off the major threads and describes the intended ending. Honor any acts or ending the author already supplied. Scale the number of threads and complexity to the format. Leave chapter events and the route between turning points open to author choices. Visual prompts describe a fully clothed adult character or an atmospheric setting, never sexual activity; the Bible can retain the author's requested heat.`;
+      let result = await modelJson(openai, direction, { title, synopsis, authorRequest: words(body.request), format: STORY_LENGTHS[length], priorNames });
       const taken = new Set(priorNames.map(name => name.toLowerCase().trim()));
       const takenFirst = new Set(priorNames.map(name => name.toLowerCase().trim().split(/\s+/)[0]));
       const takenLast = new Set([...priorNames.map(name => name.toLowerCase().trim().split(/\s+/).at(-1)), "blackthorn", "mercer"]);
@@ -107,8 +109,10 @@ export async function POST(request: Request) {
         const surnames = names.map(name => name.split(/\s+/).at(-1));
         if (names.length === 2 && names[0] !== names[1] && firstNames[0] !== firstNames[1] && surnames[0] !== surnames[1] && names.every((name, i) => name && !taken.has(name) && !takenFirst.has(firstNames[i]) && !takenLast.has(surnames[i]))) break;
         if (attempt === 1) throw new Error("NovelForge could not find distinct names. Ask for another set.");
-        result = await modelJson(openai, direction, { title, synopsis, authorRequest: words(body.request), priorNames, rejectedNames: names });
+        result = await modelJson(openai, direction, { title, synopsis, authorRequest: words(body.request), format: STORY_LENGTHS[length], priorNames, rejectedNames: names });
       }
+      const arc = storyArcFrom({ length, acts: result.acts });
+      if (!arc) throw new Error("The three-act plan was incomplete. Try opening this idea again.");
       const rawCharacters = Array.isArray(result.characters) ? result.characters : [];
       if (rawCharacters.length !== 2) throw new Error("The character setup was incomplete. Try again.");
       const world = result.world && typeof result.world === "object" ? result.world as Record<string, unknown> : {};
@@ -119,7 +123,7 @@ export async function POST(request: Request) {
         return { id: crypto.randomUUID(), label, description, imageUrl: await optionalArtwork(openai, userId, storyId, words(value.visualPrompt, 800) || (index === 2 ? "Atmospheric view of a story setting with distinctive architecture and light." : "Portrait of an adult fictional character in everyday clothing, with a contextual background."), index === 2 ? "world" : "character") };
       }));
       const characters = assets.slice(0, 2).map(asset => `${asset.label}: ${asset.description}`);
-      const bible = { premise: synopsis, relationship: words(result.relationship, 500), subgenre: words(result.subgenre, 100), setting: words(result.setting, 500) || assets[2].description,
+      const bible = { arc, premise: synopsis, relationship: words(result.relationship, 500), subgenre: words(result.subgenre, 100), setting: words(result.setting, 500) || assets[2].description,
         pov: words(result.pov, 100) || "First person present", heatLevel: words(result.heatLevel, 100) || "Author directed", burnPacing: words(result.burnPacing, 100) || "Author directed",
         tropes: list(result.tropes, 10), characters, notes: list(result.notes, 10) };
       return json({ title, bible, assets });
@@ -128,7 +132,7 @@ export async function POST(request: Request) {
     if (action === "directions") {
       const chapter = typeof body.chapter === "string" ? body.chapter.trim().slice(-15000) : "";
       if (!chapter) return json({ error: "Finish the chapter before choosing what happens next." }, 400);
-      const result = await modelJson(openai, `Suggest exactly three fresh, specific and distinct ways the NEXT chapter could move, grounded in the accepted chapter ending and established continuity. Each direction is one or two sentences, describes action and character choice rather than a vague theme. Vary the balance of romance, humour and external complication. All three choices must preserve the story bible, continuity, any approved guidance and its exact planned ending. Vary the route through required beats, never replace or contradict them. Do not prescribe heat or a full-book arc. Return {"directions":[{"title":"","direction":""}]}.`, { number: body.number, bible: body.bible, memory: body.memory, chapter, approvedGuidance: words(body.approvedGuidance, 24000) });
+      const result = await modelJson(openai, `Suggest exactly three fresh, specific and distinct ways the NEXT chapter could move, grounded in the accepted chapter ending and established continuity. Each direction is one or two sentences, describes action and character choice rather than a vague theme. Vary the balance of romance, humour and external complication. All three choices must preserve the story bible, continuity, any approved guidance and its exact planned ending. Vary the route through required beats, never replace or contradict them. Use pacingGuidance to move all three choices toward the next unresolved turning point, varying how it is approached. Treat length as flexible and do not prescribe heat. Return {"directions":[{"title":"","direction":""}]}.`, { number: body.number, bible: body.bible, pacingGuidance: words(body.pacingGuidance, 7000), memory: body.memory, chapter, approvedGuidance: words(body.approvedGuidance, 24000) });
       const raw = Array.isArray(result.directions) ? result.directions : [];
       if (raw.length !== 3) throw new Error("NovelForge did not return three next-chapter directions.");
       return json({ directions: raw.map(value => { const item = value && typeof value === "object" ? value as Record<string, unknown> : {}; return { id: crypto.randomUUID(), title: words(item.title, 90), direction: words(item.direction, 500) }; }) });

@@ -14,6 +14,7 @@ export type ChatMessage = {
 };
 
 export type StoryBible = {
+  arc?: import("../../lib/story-arc").StoryArc;
   premise: string;
   relationship: string;
   subgenre: string;

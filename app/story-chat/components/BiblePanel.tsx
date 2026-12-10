@@ -1,3 +1,4 @@
+import { ACT_TARGETS, STORY_LENGTHS, storyArcFrom } from "../../../lib/story-arc";
 import type { StoryBible } from "../types";
 
 type BiblePanelProps = {
@@ -9,6 +10,8 @@ export default function BiblePanel({
   storyBible,
   bibleHasContent,
 }: BiblePanelProps) {
+  const arc = storyArcFrom(storyBible.arc);
+  const format = arc && STORY_LENGTHS[arc.length];
   return (
           <section className="flex-1 px-5 py-8">
             <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
@@ -32,6 +35,21 @@ export default function BiblePanel({
                 </p>
               ) : (
                 <div className="mt-6 grid gap-5 md:grid-cols-2">
+                  {arc && format && (
+                    <section className="rounded-xl border border-white/10 bg-neutral-950/40 p-5 md:col-span-2">
+                      <h3 className="text-sm font-semibold text-pink-500">Act plan</h3>
+                      <p className="mt-2 text-neutral-300">{format.label} · About {format.words.toLocaleString()} words</p>
+                      <ol className="mt-4 space-y-4">
+                        {arc.acts.map((act, index) => (
+                          <li key={index}>
+                            <h4 className="font-semibold">Act {index + 1} · Around {Math.round(format.words * ACT_TARGETS[index]).toLocaleString()} words by the end</h4>
+                            <p className="mt-1 text-neutral-300">{act.goal}</p>
+                            <p className="text-neutral-400">Turning point · {act.turningPoint}</p>
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  )}
                   {storyBible.premise && (
                     <div className="rounded-xl border border-white/10 bg-neutral-950/40 p-5 md:col-span-2">
                       <h3 className="text-sm font-semibold text-pink-500">

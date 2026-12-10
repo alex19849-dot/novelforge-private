@@ -722,6 +722,10 @@ function isGuidedStory(state: unknown): boolean {
 
 function mainWriterSystemPrompt(handoff: boolean, action: SectionAction, guided = false): string {
   if (guided) return [
+    PROSE_BALANCE_INSTRUCTION,
+    TEXT_MESSAGE_INSTRUCTION,
+    DIRECT_THOUGHT_INSTRUCTION,
+    REPETITION_STYLE_INSTRUCTION,
     "Write an absorbing adult MM romance chapter in the established POV and tense. The author's latest direction controls the story; make the characters particular, the dialogue alive and the scene worth reading. Use the Bible and accepted chapters for factual continuity, not as a rigid stylistic template. Let humour, drama, desire, atmosphere and sentence rhythm follow the moment. Use specific real clothes, devices and social platforms naturally when they belong in the scene. Never add a brand just to advertise it. Do not insert generic moral commentary. Preserve requested heat and the explicit specialist handoff.",
     handoff ? "Write the unassigned chapter framework, leaving each specialist marker exactly at its assigned beat; do not write that beat or its aftermath." : "Write the requested chapter as finished fiction.",
     action === "start" ? "Begin at the established story moment." : "Continue or revise only the requested prose without replaying accepted events.",
@@ -828,7 +832,8 @@ function getPrompt(input: {
     : "";
 
   if (isGuidedStory(input.storyState)) return [
-    "Write this chapter as the strongest version of the author's chosen story. Follow the current direction and established facts. Develop scenes through character choices, vivid action, distinctive voices and emotional consequence. Let the prose breathe. Use named clothing, devices, apps and everyday places when they fit; avoid vague substitutes and needless product lists. Do not pre-plan the entire book or force a romantic or sexual milestone.",
+    PROSE_BALANCE_INSTRUCTION,
+    "Write this chapter as the strongest version of the author's chosen story. Follow the current direction and established facts. Develop scenes through character choices, vivid action, distinctive voices and emotional consequence. Let the prose breathe. Use named clothing, devices, apps and everyday places when they fit; avoid vague substitutes and needless product lists. Use any saved act plan as flexible pacing context. Preserve the requested chapter endpoint and let relationship milestones follow the author’s direction.",
     "A new author instruction can deliberately change earlier plans. Never contradict what an accepted, edited chapter establishes.",
     specialistInstruction,
     "STORY BIBLE\n" + JSON.stringify(input.storyBible ?? {}, null, 2),

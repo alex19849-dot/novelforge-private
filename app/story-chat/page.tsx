@@ -20,6 +20,7 @@ import { supabase } from "../../lib/supabaseClient";
 
 import ChatPanel from "./components/ChatPanel";
 import GuidedFlow from "./components/GuidedFlow";
+import { storyLengthCommand, STORY_LENGTHS } from "../../lib/story-arc";
 import { guidedChapterInput, guidedContinuation, guidedPanelFlow, shouldRouteGuidedChapter, type GuidedDirection } from "../../lib/guided-continuation";
 import ChapterGuidanceCard from "./components/ChapterGuidanceCard";
 import { chapterGuidanceSourceKey, matchesChapterGuidanceSource, requestsChapterGuidance, revisesChapterGuidance, parkChapterDraft, withoutChapterGuidance, discardsChapterGuidance } from "../../lib/chapter-guidance";
@@ -1851,7 +1852,7 @@ device.`,
       if (!result.bible || !Array.isArray(result.assets) || result.assets.length !== 3) throw new Error("The character and world setup was incomplete.");
       const next: StoryWorkspace = { ...source, title: String(result.title || concept.title), storyBible: result.bible as StoryBible,
         storyState: { ...source.storyState, guidedFlow: { ...flow, stage: "selected", selectedId: id, assets: result.assets as NonNullable<StoryState["guidedFlow"]>["assets"], ideas: [] } },
-        messages: [...source.messages, { id: Date.now(), role: "assistant", content: "Your characters and world are ready below. Change anything in chat, or write chapter one when you feel like it." }], updatedAt: new Date().toISOString() };
+        messages: [...source.messages, { id: Date.now(), role: "assistant", content: "Your characters, world and three-act plan are ready in the Story Bible. Write chapter one when you’re ready. You can change the length in chat with “novella,” “short novel,” “novel” or “long novel.”" }], updatedAt: new Date().toISOString() };
       await persistStory(next);
     } catch (error) { setBackgroundNotice(error instanceof Error ? error.message : "The story could not be opened."); }
     finally { setIsThinking(false); }
@@ -2041,9 +2042,25 @@ device.`,
     setBackgroundNotice("");
 
     try {
+      const length = storyLengthCommand(trimmedMessage);
+      const flow = requestStory.storyState.guidedFlow;
+      const arc = requestStory.storyBible.arc;
+      if (length && (flow?.stage === "ideas" || arc)) {
+        const format = STORY_LENGTHS[length];
+        const reply = `${format.label} selected. The pacing target is about ${format.words.toLocaleString("en-US")} words. You can keep writing past it.`;
+        await persistStory({
+          ...requestStory,
+          storyBible: arc ? { ...requestStory.storyBible, arc: { ...arc, length } } : requestStory.storyBible,
+          storyState: flow?.stage === "ideas"
+            ? { ...requestStory.storyState, guidedFlow: { ...flow, request: `${length}\n${flow.request}` } }
+            : requestStory.storyState,
+          messages: [...requestStory.messages, { id: Date.now() + 1, role: "assistant", content: reply }],
+        });
+        return;
+      }
       // The first creative message in a fresh workspace opens the visual,
       // chat-first route. Explicit Bible imports keep their existing workflow.
-      if (!hasStoryBibleContent(requestStory.storyBible) && !requestStory.chapters.length && !requestStory.storyState.guidedFlow && !bibleRequest && /\b(?:story|book|romance|novel|ideas?|write|create|hockey|fantasy|christmas)\b/i.test(trimmedMessage)) {
+      if (!hasStoryBibleContent(requestStory.storyBible) && !requestStory.chapters.length && !requestStory.storyState.guidedFlow && !bibleRequest && /\b(?:story|book|romance|novel|novella|ideas?|write|create|hockey|fantasy|christmas)\b/i.test(trimmedMessage)) {
         await generateGuidedIdeas(requestStory, trimmedMessage);
         return;
       }

@@ -2,6 +2,7 @@ import { requestedSpecialSection, specialSectionTitle } from "../../../lib/story
 import { chapterGuidanceSourceKey } from "../../../lib/chapter-guidance";
 import { draftChapterGuidance } from "../../../lib/chapter-guidance-provider";
 import { requestsChapterGeneration } from "../../../lib/chapter-request";
+import { storyArcFrom } from "../../../lib/story-arc";
 import { PROSE_BALANCE_INSTRUCTION } from "../../../lib/prose-writer";
 import OpenAI from "openai";
 import { isStoryBibleRequest, parseStoryBibleImport, requestsNewBibleWorkspace, bibleOutputAllowance } from "../../../lib/story-bible-request";
@@ -1189,6 +1190,7 @@ function sanitiseStoryBible(value: unknown): StoryBible {
   const bible = value as Partial<StoryBible>;
 
   return {
+    arc: storyArcFrom(bible.arc),
     premise: cleanString(bible.premise),
 
     relationship: cleanString(bible.relationship),
@@ -1304,6 +1306,7 @@ function mergeStoryBible(
   returnedBible: StoryBible,
 ): StoryBible {
   return {
+    arc: existingBible.arc ?? returnedBible.arc,
     premise: returnedBible.premise || existingBible.premise,
 
     relationship: returnedBible.relationship || existingBible.relationship,
