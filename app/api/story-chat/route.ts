@@ -553,9 +553,7 @@ const directSectionBriefSchema = {
         "chapterKind",
         "chapterTitle",
         "povCharacter",
-        "authorDirection",
         "continuationBoundary",
-        "originalGuidance",
         "requiredBeats",
         "endpoint",
         "exclusions",
@@ -566,9 +564,7 @@ const directSectionBriefSchema = {
         chapterKind: { type: "string", enum: ["chapter", "prologue", "epilogue"] },
         chapterTitle: { type: "string" },
         povCharacter: { type: "string" },
-        authorDirection: { type: "string" },
         continuationBoundary: { type: "string" },
-        originalGuidance: { type: "string" },
         requiredBeats: {
           type: "array",
           minItems: 1,
@@ -786,7 +782,7 @@ type DirectSectionBriefOutput = {
   reply: string;
   storyTitle: string;
   generatedChapter: NonNullable<StoryChatResponse["generatedChapter"]>;
-  sectionBrief: SectionWritingBrief;
+  sectionBrief: Omit<SectionWritingBrief, "originalGuidance" | "authorDirection">;
 };
 
 type DerivedStoryOutput = {
@@ -1631,14 +1627,11 @@ immersive fiction.
 
 AUTHOR AUTHORITY
 
-The user's latest message is the binding chapter instruction. Preserve it
-losslessly in originalGuidance. Do not shorten it, polish it, paraphrase it,
-remove repetition from it or replace it with your interpretation.
-
-authorDirection is a backwards-compatible writing direction. Keep the user's
-requested actions, dialogue requirements, emotional movement, heat, order,
-ending point and deliberate changes intact. Do not add a competing goal, later
-event, awareness limit or invented development.
+The user's latest message is the binding chapter instruction. The server adds
+that exact text to the saved contract. Do not echo it in the output. Keep each
+field concise. Record specific requirements in their relevant fields once.
+Preserve the requested actions, dialogue requirements, emotional movement,
+order, exact endpoint and deliberate changes.
 
 ORDERED REQUIRED BEATS
 
@@ -3191,7 +3184,7 @@ ${latestMessage}
 ${FOCUSED_CHAT_PROMPT}`) || SYSTEM_PROMPT;
       const focusedSystemPrompt = `${focusedRolePrompt}
 
-${usesCompactChapterPlan ? PROSE_BALANCE_INSTRUCTION + " Plan space for these scene-led priorities within the author's requested events; preserve substantial inner thoughts and feelings without inventing events or padding dialogue." : ""}
+${usesCompactChapterPlan ? "Allow room for live dialogue, POV thoughts and feelings, and enough context to follow the scene. Leave drafting and prose balance to the writer." : ""}
 
 USER INTENT
 

@@ -4,7 +4,7 @@ const ts = require('typescript');
 function load(file, mocks = {}, extra = '') {
   const js = ts.transpileModule(fs.readFileSync(file, 'utf8') + '\n' + extra, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
   const module = { exports: {} };
-  new Function('require', 'module', 'exports', js)(id => id in mocks ? mocks[id] : id.endsWith('/chapter-request') ? load('lib/chapter-request.ts') : id.endsWith('/story-bible-request') ? load('lib/story-bible-request.ts') : id.endsWith('/aion-story-bible') ? load('lib/aion-story-bible.ts') : id.endsWith('/aion-chapter-planner') ? load('lib/aion-chapter-planner.ts') : id.endsWith('/narrative-memory') ? load('lib/narrative-memory.ts') : id.endsWith('/prose-writer') ? load('lib/prose-writer.ts') : id.endsWith('/generation') ? {} : require(id), module, module.exports);
+  new Function('require', 'module', 'exports', js)(id => id in mocks ? mocks[id] : id.endsWith('/chapter-request') ? load('lib/chapter-request.ts') : id.endsWith('/story-bible-request') ? load('lib/story-bible-request.ts') : id.endsWith('/aion-story-bible') ? load('lib/aion-story-bible.ts') : id.endsWith('/aion-chapter-planner') ? load('lib/aion-chapter-planner.ts') : id.endsWith('/narrative-memory') ? load('lib/narrative-memory.ts') : id.endsWith('/prose-writer') ? load('lib/prose-writer.ts') : (/\/(generation|story-section|chapter-guidance|chapter-guidance-provider|author-style-server|specialist-routing|story-arc)$/).test(id) ? {} : require(id), module, module.exports);
   return module.exports;
 }
 process.env.OPENAI_API_KEY = 'mock';
@@ -12,10 +12,12 @@ process.env.OPENROUTER_API_KEY = 'mock';
 const helper = load('lib/aion-chapter-planner.ts');
 const route = load('app/api/story-chat/route.ts', { openai: class {}, 'next/server': {}, '../../../src/lib/detect-story-intent': {}, '../../../lib/aion-chapter-planner': helper }, 'export { directSectionBriefSchema };');
 const schema = route.directSectionBriefSchema;
-const plan = { reply: 'Ready.', storyTitle: 'Test', generatedChapter: { kind: 'chapter', title: 'Chapter 1', povCharacter: 'Sam', content: '', replaceChapterNumber: null }, sectionBrief: { chapterNumber: 1, chapterKind: 'chapter', chapterTitle: 'Chapter 1', povCharacter: 'Sam', authorDirection: 'Talk.', continuationBoundary: 'Friday afternoon.', originalGuidance: 'Talk.', requiredBeats: [{ order: 1, instruction: 'Talk.', specialistWriter: null, approximateWordTarget: null }], endpoint: 'Leave.', exclusions: ['No graphic sexual escalation.'], targetWordRange: { minimum: 2000, preferred: 3000, maximum: 4000 } } };
+const plan = { reply: 'Ready.', storyTitle: 'Test', generatedChapter: { kind: 'chapter', title: 'Chapter 1', povCharacter: 'Sam', content: '', replaceChapterNumber: null }, sectionBrief: { chapterNumber: 1, chapterKind: 'chapter', chapterTitle: 'Chapter 1', povCharacter: 'Sam', continuationBoundary: 'Friday afternoon.', requiredBeats: [{ order: 1, instruction: 'Talk.', specialistWriter: null, approximateWordTarget: null }], endpoint: 'Leave.', exclusions: ['No graphic sexual escalation.'], targetWordRange: { minimum: 2000, preferred: 3000, maximum: 4000 } } };
 const copy = () => JSON.parse(JSON.stringify(plan));
 (async () => {
   helper.assertChapterPlanSchema(plan, schema);
+  assert(!schema.properties.sectionBrief.required.includes('originalGuidance'));
+  assert(!schema.properties.sectionBrief.required.includes('authorDirection'));
   const assigned = copy(); assigned.sectionBrief.requiredBeats[0].specialistWriter = 'aion';
   helper.assertChapterPlanSchema(assigned, schema);
   for (const change of [p => delete p.sectionBrief.requiredBeats[0].specialistWriter, p => p.sectionBrief.requiredBeats[0].specialistWriter = 'wrong', p => p.extra = true, p => p.sectionBrief.requiredBeats = [], p => p.sectionBrief.chapterNumber = '1']) {
@@ -34,7 +36,7 @@ const copy = () => JSON.parse(JSON.stringify(plan));
   AbortSignal.timeout = originalTimeout;
   assert.equal(calls.length, 1);
   assert.equal(calls[0].body.model, 'aion-labs/aion-3.5');
-  assert.equal(calls[0].body.max_tokens, 8000);
+  assert.equal(calls[0].body.max_tokens, 12000);
   assert.equal(calls[0].body.provider.allow_fallbacks, false);
   assert.equal(calls[0].body.response_format.type, 'json_object');
   assert.equal(calls[0].body.messages[1].content, 'No graphic sexual escalation.');
