@@ -4,11 +4,11 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "NovelForge",
   description: "Private Romance Story Builder",
-  manifest: "/manifest.json",
+  manifest: "/manifest.json?v=mq-20261211",
   themeColor: "#7a5c3e",
   icons: {
-    icon: "/icon.png",
-    apple: "/icon.png",
+    icon: "/icon.png?v=mq-20261211",
+    apple: "/icon.png?v=mq-20261211",
   },
 };
 
