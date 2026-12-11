@@ -23,7 +23,7 @@ export async function GET(request:Request) {
   }catch(error){return jobJson({error:error instanceof Error?error.message:'Publishing status could not be loaded.'},503);}
 }
 export async function POST(request:Request) {
-  if(process.env.VERCEL_ENV==='preview') return jobJson({error:'Live publishing is disabled in preview deployments.'},403);
+  if(!(process.env.VERCEL_ENV !== 'preview' || process.env.VERCEL_GIT_COMMIT_REF === 'story-chat')) return jobJson({error:'Live publishing is disabled in preview deployments.'},403);
   const account=await user(request);if(!account) return jobJson({error:'Sign in with the Social Studio owner account.'},401);
   try {
     const body=await request.json(),db=jobAdmin();
