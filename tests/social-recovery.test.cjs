@@ -50,9 +50,11 @@ test('missing excerpt source does not force a fabricated quote',()=>{const p={ca
 test('actual quotation not allowed in reader engagement is removed',()=>{const p={caption:samples[0].text+' Which trope wins?',excerpt:samples[0].text,excerptChapterId:'c'};reconcileExcerpt(p,samples,false);assert.equal(p.caption,'Which trope wins?');assert.equal(p.excerpt,'');});
 
 // Test the actual editorial disposition without a paid AI call.
-const gateSource=fs.readFileSync(path.resolve(__dirname,'../lib/social-creative-gate.ts'),'utf8').replace(/import \{ENGAGEMENT_STANDARD\} from '[^']+';/,'const ENGAGEMENT_STANDARD="reader";');
+const gateSource=fs.readFileSync(path.resolve(__dirname,'../lib/social-creative-gate.ts'),'utf8').replace(/import \{ENGAGEMENT_STANDARD\} from '[^']+';/,'const ENGAGEMENT_STANDARD="reader";').replace(/import \{SOCIAL_CAST_RULE\} from '[^']+';/,'const SOCIAL_CAST_RULE="male leads only";');
 const gateCode=stripTypeScriptTypes(gateSource).replace(/export /g,'');
 const disposition=new Function(gateCode+'\nreturn creativeDisposition;')();
-test('grounded concept with a weak hook remains a draft, not a failed run',()=>assert.equal(disposition({hook:6,copy:9,visual:8,grounded:true,reason:'generic hook'}),'draft'));
-test('fabricated claim never becomes a valid draft',()=>assert.equal(disposition({hook:10,copy:10,visual:10,grounded:false,reason:'invented'}),'reject'));
-test('strong grounded concept passes',()=>assert.equal(disposition({hook:9,copy:8,visual:9,grounded:true,reason:''}),'ready'));
+test('grounded concept with a weak hook remains a draft, not a failed run',()=>assert.equal(disposition({hook:6,copy:9,visual:8,grounded:true,castCompliant:true,reason:'generic hook'}),'draft'));
+test('fabricated claim never becomes a valid draft',()=>assert.equal(disposition({hook:10,copy:10,visual:10,grounded:false,castCompliant:true,reason:'invented'}),'reject'));
+test('strong grounded concept passes',()=>assert.equal(disposition({hook:9,copy:8,visual:9,grounded:true,castCompliant:true,reason:''}),'ready'));
+
+test('forbidden extra cast is rejected before paid artwork',()=>assert.equal(disposition({hook:10,copy:10,visual:10,grounded:true,castCompliant:false,reason:'third person'}),'reject'));
