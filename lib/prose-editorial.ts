@@ -1,3 +1,4 @@
+import { PROSE_WRITER } from './prose-writer';
 import { memorySourceHash } from './narrative-memory';
 import { validAuthorProtection, overlapsAuthorProtection, assertAuthorChangesKept, type AuthorProtection } from './author-prose-protection';
 
@@ -248,7 +249,7 @@ export function verifiedEditorialEdits(content: string, targets: EditorialTarget
 export function maximumEditorialCost(prompt: string, outputTokens: number, writer: 'mini' | ProseAuthor): number {
   // UTF-8 bytes conservatively bound text tokens. Add framing/schema allowance; never assume free/cached traffic.
   const input = new TextEncoder().encode(prompt).length + 2400;
-  const rates = writer === 'mini' ? [.75, 4.5] : writer === 'aion' ? [3, 6] : [8, 40];
+  const rates = writer === 'mini' ? [.75, 4.5] : writer === 'aion' ? [3, 6] : [PROSE_WRITER.input, PROSE_WRITER.output];
   return Math.ceil((input * rates[0] + outputTokens * rates[1]) / 1e6 * 1e6) / 1e6;
 }
 export function reserveEditorialBudget(spent: number, next: number, limit: number): number {

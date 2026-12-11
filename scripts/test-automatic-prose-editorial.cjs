@@ -63,7 +63,7 @@ const server=load('lib/prose-editorial-server.ts',{},async(url,options)=>{const 
  const repair=server.buildEditorialRepair(context,targets,'astra');assert(repair.prompt.includes('every story event'));assert(repair.prompt.includes('substantial inner thought'));assert(repair.prompt.includes('not simply replace and'));assert(repair.ceilingUsd>0);assert(repair.maxOutput<=server.EDITORIAL_REPAIR_OUTPUT);
  const aionTargets=targets.map(t=>({...t,writer:'aion'}));const aionRepair=server.buildEditorialRepair(context,aionTargets,'aion');
  raw=await server.executeEditorialCall(aionRepair,diagnostics);assert.deepEqual({...server.parseEditorialRepairs(raw,aionTargets)},{f1:replacement});assert.equal(calls.at(-1).body.model,'aion-labs/aion-3.5');assert.equal(calls.at(-1).body.provider.allow_fallbacks,false);assert.equal(diagnostics.at(-1).costType,'reported');
- await server.executeEditorialCall(repair,diagnostics);assert.equal(calls.at(-1).body.model,'gpt-6.2-astra');
+ await server.executeEditorialCall(repair,diagnostics);assert.equal(calls.at(-1).body.model,'gpt-6.1-sol');
  for(const mode of ['truncated','bad-json','timeout']){responseMode=mode;const before=calls.length;await assert.rejects(server.executeEditorialCall(review.call,diagnostics));assert.equal(calls.length,before+1,'One request even after an ambiguous failure');assert.equal(diagnostics.at(-1).status,'failed');}
  assert.throws(()=>server.parseEditorialRepairs({replacements:[]},targets),/every requested/);assert.throws(()=>server.parseEditorialRepairs({replacements:[{id:'invented',replacement}]},targets),/invalid passage/);
  assert.throws(()=>server.buildEditorialReview({...context,content:'[[AION_SCENE_1]]'}),/pending writer/);

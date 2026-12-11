@@ -54,7 +54,7 @@ function check(prompt) {
   output=Array.from({length:600},(_,i)=>'word'+i).join(' ')+'.\n<END_SECTION>';
   let response=await writer.POST({json:async()=>({action:'start',povCharacter:'Sam',chapterBrief:brief})});
   assert.equal(response.status,200,JSON.stringify(response.data));
-  assert.equal(calls.at(-1).model,'gpt-6.2-astra');
+  assert.equal(calls.at(-1).model,'gpt-6.1-sol');
   check(calls.at(-1).input[0].content); check(calls.at(-1).input[1].content);
   output='I close the gate.\n<END_SECTION>';
   await writer.writeSpecialistScene({scene:{marker:'unused',instruction:'Close the gate.',wordTarget:20},assembledDraft:'I reach for it.',storyBible:{},storyState:{},chapterBrief:brief,povCharacter:'Sam',diagnostics:[],continuation:true});
@@ -65,13 +65,13 @@ function check(prompt) {
   check(calls.at(-1).messages[1].content);
   const rewrite=load('app/api/story-chat/rewrite/route.ts');
   for(const instruction of ['Rewrite this.','AION: Rewrite this.']) {
-    // More than 600 words exercises Astra, rather than the existing small-edit model.
+    // More than 600 words exercises Sol, rather than the existing small-edit model.
     const passage=Array.from({length:610},(_,i)=>'old'+i).join(' ')+'.';
     output='A complete replacement.';
     response=await rewrite.POST({json:async()=>({chapterContent:'Before.\n\n'+passage+'\n\nAfter.',passage,instruction})});
     assert.equal(response.status,200,JSON.stringify(response.data));
     const call=calls.at(-1);
-    assert.equal(call.model,instruction.startsWith('AION')?'aion-labs/aion-3.5':'gpt-6.2-astra');
+    assert.equal(call.model,instruction.startsWith('AION')?'aion-labs/aion-3.5':'gpt-6.1-sol');
     check(call.input?.[1]?.content??call.messages[1].content);
   }
   const aion=load('app/api/story-chat/aion/route.ts');
@@ -80,7 +80,7 @@ function check(prompt) {
   check(calls.at(-1).messages[1].content);
   for (const call of calls) {
     const system = (call.messages ?? call.input)[0].content;
-    assert.equal(system.includes(style.AION_SENTENCE_RHYTHM_INSTRUCTION), call.model === 'aion-labs/aion-3.5', 'Aion-only rhythm instruction is in the actual system message, never Astra');
+    assert.equal(system.includes(style.AION_SENTENCE_RHYTHM_INSTRUCTION), call.model === 'aion-labs/aion-3.5', 'Aion-only rhythm instruction is in the actual system message, never Sol');
     if (call.model === 'aion-labs/aion-3.5') {
       assert.equal(system.split(style.AION_SENTENCE_RHYTHM_INSTRUCTION).length - 1, 1);
       assert(system.includes('not deleting or summarising'));
@@ -88,5 +88,5 @@ function check(prompt) {
     }
   }
   assert.equal(calls.length,6,'No additional review calls or automatic model retries');
-  console.log('PASS: Aion-specific system instruction verified for insertion, continuation and both rewrite routes; Astra system messages unchanged;  shared repetition rules in Astra start/continue/rewrite, Aion insertion/continuation, both passage editors and direct Aion; model IDs unchanged; no real model or database calls.');
+  console.log('PASS: Aion-specific system instruction verified for insertion, continuation and both rewrite routes; Sol system messages unchanged;  shared repetition rules in Sol start/continue/rewrite, Aion insertion/continuation, both passage editors and direct Aion; Sol and Aion model routing verified; no real model or database calls.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

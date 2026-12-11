@@ -1,3 +1,4 @@
+import { PROSE_WRITER } from './prose-writer';
 import type { GenerationDiagnostic, StoryBible, StoryState } from '../app/story-chat/types';
 import { narrativeContext, projectNarrativeMemory, memorySourceHash } from './narrative-memory';
 import { validAuthorProtection, overlapsAuthorProtection, type AuthorProtection } from './author-prose-protection';
@@ -112,7 +113,7 @@ export function parseEditorialRepairs(raw: unknown, targets: EditorialTarget[]):
 
 /** Exactly one provider request, no SDK retries, fallback provider or automatic replay. */
 export async function executeEditorialCall(plan: EditorialCall, diagnostics: GenerationDiagnostic[]): Promise<unknown> {
-  const model = plan.writer === 'mini' ? EDITORIAL_MODEL : plan.writer === 'aion' ? 'aion-labs/aion-3.5' : 'gpt-6.2-astra';
+  const model = plan.writer === 'mini' ? EDITORIAL_MODEL : plan.writer === 'aion' ? 'aion-labs/aion-3.5' : PROSE_WRITER.model;
   const aion = plan.writer === 'aion', key = aion ? process.env.OPENROUTER_API_KEY : process.env.OPENAI_API_KEY;
   if (!key) throw Error('The automatic editing provider is not configured.');
   const messages = [{ role: 'system', content: plan.system }, { role: 'user', content: plan.prompt }];
@@ -130,7 +131,7 @@ export async function executeEditorialCall(plan: EditorialCall, diagnostics: Gen
     const usage = raw.usage;
     inputTokens = (aion ? usage?.prompt_tokens : usage?.input_tokens) ?? 0;
     outputTokens = (aion ? usage?.completion_tokens : usage?.output_tokens) ?? 0;
-    const rates = plan.writer === 'mini' ? [.75,4.5] : aion ? [3,6] : [8,40];
+    const rates = plan.writer === 'mini' ? [.75,4.5] : aion ? [3,6] : [PROSE_WRITER.input, PROSE_WRITER.output];
     reported = aion && typeof usage?.cost === 'number' && Number.isFinite(usage.cost);
     costUsd = reported ? usage.cost : usage ? (inputTokens * rates[0] + outputTokens * rates[1]) / 1e6 : null;
     if (!response.ok || raw.error) throw Error('The automatic editor provider request failed. No automatic retry was started.');
