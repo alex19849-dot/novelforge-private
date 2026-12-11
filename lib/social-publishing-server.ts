@@ -37,7 +37,14 @@ export async function recoverPublisher(owner:string,force=false) {
   if(!previous?.enabled)return {restarted:false};
   if(!force&&isQueueRun(previous.workflow_run_id)&&previous.worker_version===PUBLISHER_VERSION){
     const run=await backgroundRun(previous.workflow_run_id);
-    if(run?.status==='completed')return {restarted:false};
+    if(run?.status==='completed'){
+      const [posts,checks]=await Promise.all([
+        db.from('social_posts').select('id',{count:'exact',head:true}).eq('user_id',owner).eq('status','approved').in('platform',Object.keys(previous.channels??{}).filter(p=>p!=='instagram')),
+        db.from('social_publications').select('post_id',{count:'exact',head:true}).eq('user_id',owner).in('state',['submitting','accepted','uncertain','retry'])
+      ]);
+      if(posts.error||checks.error)throw Error('Publisher recovery could not check pending work.');
+      if(!posts.count&&!checks.count)return {restarted:false};
+    }
     if(run?.status==='queued'&&Date.parse(run.next_at)>Date.now()-8*60_000)return {restarted:false};
     if(run?.status==='running'&&Date.parse(run.locked_at!)>Date.now()-10*60_000)return {restarted:false};
   }else if(!force&&previous.worker_version===PUBLISHER_VERSION&&!publisherNeedsRecovery(previous))return {restarted:false};
