@@ -1,0 +1,32 @@
+import sharp from 'sharp';
+import type {PlanBook} from './social-planner';
+export function needsBookPoster(prompt:string){return /\b(?:book cover|original cover|cover inside|cover in a kindle|kindle mockup|cover palette|all tropes|every recorded trope)\b/i.test(prompt);}
+export function directPosterSpec(prompt:string,book:PlanBook){
+ const quoted=[...prompt.matchAll(/["“]([^"”]+)["”]/g)].map(m=>m[1]);
+ const hook=quoted[0]??'';
+ const availability=prompt.match(/\b(?:Available on Kindle(?:\+| Unlimited)?)/i)?.[0]??'';
+ const tropes=/\b(?:all|every|complete)\b[^.\n]{0,45}\btropes?\b|\btropes?\b[^.\n]{0,45}\b(?:all|stacked)\b/i.test(prompt)?book.tropes:[];
+ return {hook,availability,tropes,left:/\bleft\b/i.test(prompt),device:/\bkindle\b/i.test(prompt)&&/\b(?:inside|mockup|device|place)\b/i.test(prompt)};
+}
+export async function directPosterPalette(cover:Buffer){
+ const {dominant}=await sharp(cover).stats();
+ return '#'+[dominant.r,dominant.g,dominant.b].map(n=>n.toString(16).padStart(2,'0')).join('');
+}
+export function directBackgroundBrief(prompt:string,book:PlanBook,palette:string){
+ const spec=directPosterSpec(prompt,book);
+ return 'Create ONLY the background artwork for the exact author design below. The genuine cover and requested exact text will be composited by software. Do not draw any cover, device, words, letters or placeholder. Match the attached real cover palette (dominant '+palette+'). Preserve requested decorative objects and style. Keep foreground decoration outside reserved text and cover areas. Canvas 1024x1536. Hook area top y=140–340; cover area x='+(spec.left?'100–515':'295–725')+' y=415–1060; '+(spec.tropes.length?'trope column x=560–900 y=415–1060; ':'')+'availability y=1130–1240. The original brief is: '+prompt;
+}
+function esc(s:string){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function lines(s:string,max:number){const out:string[]=[];let line='';for(const w of s.split(/\s+/)){if(line&&line.length+w.length+1>max){out.push(line);line=w;}else line+=(line?' ':'')+w;}if(line)out.push(line);return out;}
+export async function composeDirectPoster(background:Buffer,cover:Buffer,prompt:string,book:PlanBook){
+ const spec=directPosterSpec(prompt,book),left=spec.left||spec.tropes.length?100:295,top=420,width=400,height=600;
+ const fitted=await sharp(cover).resize(width,height,{fit:'contain',background:'#18181c'}).png().toBuffer();
+ const elements:string[]=[];
+ function textBlock(content:string,x:number,y:number,size:number,max:number,anchor='middle'){const list=lines(content,max);for(let i=0;i<list.length;i++)elements.push('<text x="'+x+'" y="'+(y+i*size*1.24)+'" text-anchor="'+anchor+'" font-family="DejaVu Sans,sans-serif" font-weight="bold" font-size="'+size+'" fill="white" stroke="#17121b" stroke-width="1.5" paint-order="stroke">'+esc(list[i])+'</text>');}
+ if(spec.hook){const size=Math.min(58,Math.floor(820/Math.max(12,Math.min(30,spec.hook.length))/.62));elements.push('<rect x="65" y="125" width="894" height="235" rx="22" fill="#16121b" opacity=".76"/>');textBlock(spec.hook,512,205,size,29);}
+ if(spec.device){elements.push('<rect x="'+(left-20)+'" y="'+(top-20)+'" width="'+(width+40)+'" height="'+(height+72)+'" rx="26" fill="#16161b" stroke="#777" stroke-width="3"/>');textBlock('kindle',left+width/2,top+height+32,17,25);}
+ if(spec.tropes.length){const all=spec.tropes.flatMap(t=>lines(t,22));const size=Math.min(30,Math.floor(570/Math.max(1,all.length+spec.tropes.length*.5)/1.35));if(size<16)throw Error('Too many tropes for this poster at a readable size.');elements.push('<rect x="535" y="390" width="390" height="680" rx="22" fill="#16121b" opacity=".78"/>');let y=435;for(const trope of spec.tropes){textBlock(trope,730,y,size,22);y+=lines(trope,22).length*size*1.24+size*.65;}}
+ if(spec.availability){elements.push('<rect x="120" y="1110" width="784" height="120" rx="20" fill="#16121b" opacity=".8"/>');textBlock(spec.availability,512,1185,40,32);}
+ const overlay=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536">'+elements.join('')+'</svg>');
+ return sharp(background).resize(1024,1536,{fit:'contain',background:'#17141b'}).composite([{input:overlay},{input:fitted,left,top}]).jpeg({quality:95}).toBuffer();
+}
