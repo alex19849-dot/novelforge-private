@@ -1,4 +1,4 @@
-import {needsBookPoster,directBackgroundBrief,directPosterPalette,composeDirectPoster} from '../lib/social-direct-poster';
+import {needsBookPoster,directBackgroundBrief,directPosterPalette,composeDirectPoster,inspectDirectArtwork} from '../lib/social-direct-poster';
 import {savedMedia,recoveryKey,MEDIA_RECOVERY_VERSION} from '../lib/social-media-recovery';
 import {validateVideoLines,VIDEO_OVERLAY_VERSION} from '../lib/social-video-overlays';
 import {verifyCinematicVideo,VIDEO_QUALITY_VERSION} from '../lib/social-video-quality';
@@ -249,13 +249,22 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
     const campaign=campaignId(taskId,0),book=job.config.books[0],track=chooseSocialTrack(campaign,'reader_engagement');
     const poster=Boolean(book&&needsBookPoster(task.request.directPrompt));
     const master=book&&poster?await savedMedia(recoveryKey(job.user_id,responseId,'direct-original-poster-v1','jpg'),async()=>composeDirectPoster(source,await originalCoverBytes(book.coverUrl),task.request.directPrompt!,book),'image/jpeg'):source;
+    let review=task.result.direct_review as {passed:boolean;issues:string[]}|undefined;
+    if(!review){
+      try{review=await inspectDirectArtwork(ai(),master,task.request.directPrompt,book,book&&poster?await originalCoverBytes(book.coverUrl):undefined);}
+      catch{throw new SafeSocialRetry('Artwork retained; final visual inspection could not be completed.');}
+      const checkpoint=await db.from('social_generation_tasks').update({result:{...task.result,direct_review:review}}).eq('id',taskId).eq('user_id',job.user_id);
+      if(checkpoint.error)throw new SafeSocialRetry('Artwork retained; inspection checkpoint could not be saved.');
+      task.result={...task.result,direct_review:review};
+    }
+    const reviewNotes=review.passed?'':'Artwork needs review: '+(review.issues.join('; ')||'One or more requirements did not pass.');
     const feed=await savedMedia(job.user_id+'/calendar/'+taskId+'-direct.jpg',()=>renderSocialMedia(master,false,false,'contain'),'image/jpeg');
     const videoPath=job.user_id+'/calendar/'+taskId+'-direct-music-v'+MUSIC_VERSION+'-'+track.id+'.mp4';
     await savedMedia(videoPath,async()=>renderSocialMedia(master,true,true,'contain',await socialTrackAudio(track)),'video/mp4');
     if(!feed.length)throw new FatalError('The image export was empty.');
     const rows=copies.map(copy=>{
       const video=copy.platform==='tiktok'||copy.platform==='youtube';
-      return {campaign_id:campaign,generation_run_id:runId,user_id:job.user_id,book_slug:book?.slug??'',book_title:book?.title??'',platform:copy.platform,post_type:'reader_engagement',title:copy.title.trim().slice(0,copy.platform==='youtube'?100:240),caption:copy.caption.trim().slice(0,1500),hashtags:copy.hashtags,creative_brief:task.request.directPrompt,content_metadata:{direct_prompt:true},planned_media_type:video?'video':'image',media_type:video?'video':'image',media_path:video?videoPath:job.user_id+'/calendar/'+taskId+'-direct.jpg',scheduled_at:null,status:'draft'};
+      return {campaign_id:campaign,generation_run_id:runId,user_id:job.user_id,book_slug:book?.slug??'',book_title:book?.title??'',platform:copy.platform,post_type:'reader_engagement',title:copy.title.trim().slice(0,copy.platform==='youtube'?100:240),caption:copy.caption.trim().slice(0,1500),hashtags:copy.hashtags,creative_brief:task.request.directPrompt,content_metadata:{direct_prompt:true,direct_review:review},quality_notes:reviewNotes,planned_media_type:video?'video':'image',media_type:video?'video':'image',media_path:video?videoPath:job.user_id+'/calendar/'+taskId+'-direct.jpg',scheduled_at:null,status:'draft'};
     });
     const saved=await db.from('social_posts').upsert(rows,{onConflict:'user_id,campaign_id,platform',ignoreDuplicates:true});
     if(saved.error)throw new SafeSocialRetry('Saved artwork retained; drafts could not be attached.');
