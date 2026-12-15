@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import {join} from 'node:path';
 import type {PlanBook} from './social-planner';
 export function needsBookPoster(prompt:string){return /\b(?:book cover|original cover|cover inside|cover in a kindle|kindle mockup|cover palette|all tropes|every recorded trope)\b/i.test(prompt);}
 export function directPosterSpec(prompt:string,book:PlanBook){
@@ -22,13 +23,25 @@ export async function composeDirectPoster(background:Buffer,cover:Buffer,prompt:
  const spec=directPosterSpec(prompt,book),left=spec.left||spec.tropes.length?100:295,top=420,width=400,height=600;
  const fitted=await sharp(cover).resize(width,height,{fit:'contain',background:'#18181c'}).png().toBuffer();
  const elements:string[]=[];
- function textBlock(content:string,x:number,y:number,size:number,max:number,anchor='middle'){const list=lines(content,max);for(let i=0;i<list.length;i++)elements.push('<text x="'+x+'" y="'+(y+i*size*1.24)+'" text-anchor="'+anchor+'" font-family="DejaVu Sans,sans-serif" font-weight="bold" font-size="'+size+'" fill="white" stroke="#17121b" stroke-width="1.5" paint-order="stroke">'+esc(list[i])+'</text>');}
+ const textJobs:{text:string;x:number;y:number;size:number;width:number}[]=[];
+ function textBlock(content:string,x:number,y:number,size:number,max:number,anchor='middle'){
+   const list=lines(content,max);
+   for(let i=0;i<list.length;i++)textJobs.push({text:list[i],x,y:y+i*size*1.24,size,width:anchor==='middle'?Math.floor(2*Math.min(x,1024-x)-32):900});
+ }
  if(spec.hook){const size=Math.min(58,Math.floor(820/Math.max(12,Math.min(30,spec.hook.length))/.62));elements.push('<rect x="65" y="125" width="894" height="235" rx="22" fill="#16121b" opacity=".76"/>');textBlock(spec.hook,512,205,size,29);}
  if(spec.device){elements.push('<rect x="'+(left-20)+'" y="'+(top-20)+'" width="'+(width+40)+'" height="'+(height+72)+'" rx="26" fill="#16161b" stroke="#777" stroke-width="3"/>');textBlock('kindle',left+width/2,top+height+32,17,25);}
  if(spec.tropes.length){const all=spec.tropes.flatMap(t=>lines(t,22));const size=Math.min(30,Math.floor(570/Math.max(1,all.length+spec.tropes.length*.5)/1.35));if(size<16)throw Error('Too many tropes for this poster at a readable size.');elements.push('<rect x="535" y="390" width="390" height="680" rx="22" fill="#16121b" opacity=".78"/>');let y=435;for(const trope of spec.tropes){textBlock(trope,730,y,size,22);y+=lines(trope,22).length*size*1.24+size*.65;}}
  if(spec.availability){elements.push('<rect x="120" y="1110" width="784" height="120" rx="20" fill="#16121b" opacity=".8"/>');textBlock(spec.availability,512,1185,40,32);}
  const overlay=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536">'+elements.join('')+'</svg>');
- return sharp(background).resize(1024,1536,{fit:'contain',background:'#17141b'}).composite([{input:overlay},{input:fitted,left,top}]).jpeg({quality:95}).toBuffer();
+ const textLayers=await Promise.all(textJobs.map(async t=>{
+   // Explicit bundled TTF: do not depend on fonts installed in a serverless runtime.
+   const rendered=await sharp({text:{text:'<span foreground="white">'+esc(t.text)+'</span>',font:'DM Sans '+t.size,fontfile:join(process.cwd(),'assets','social-fonts','DMSans.ttf'),rgba:true,dpi:72}}).png().toBuffer();
+   const scaled=await sharp(rendered).resize({width:t.width,height:Math.ceil(t.size*1.15),fit:'inside',withoutEnlargement:true}).png().toBuffer();
+   const meta=await sharp(scaled).metadata();
+   if(!meta.width||!meta.height)throw Error('Bundled font failed to render poster text.');
+   return {input:scaled,left:Math.max(0,Math.round(t.x-meta.width/2)),top:Math.max(0,Math.round(t.y-meta.height))};
+ }));
+ return sharp(background).resize(1024,1536,{fit:'contain',background:'#17141b'}).composite([{input:overlay},{input:fitted,left,top},...textLayers]).jpeg({quality:95}).toBuffer();
 }
 
 export async function inspectDirectArtwork(ai:import('openai').default,bytes:Buffer,prompt:string,book?:PlanBook,cover?:Buffer){
