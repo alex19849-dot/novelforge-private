@@ -23,7 +23,7 @@ export async function jobUser(request: Request) {
   const {data,error}=await client.auth.getUser(token);
   return error ? null : data.user;
 }
-export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music') {
+export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music'|'prompt') {
   const user=await jobUser(request);
   if (!user) return jobJson({error:'Sign in to NovelForge first.'},401);
   let ownedRun='';
@@ -45,7 +45,22 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
     if(active) return jobJson({ok:true,runId:active.id,status:active.status,existing:true},202);
     let config:Record<string,unknown>;
     let tasks:{ordinal:number;request:unknown;response_id?:string|null;result?:Record<string,unknown>}[]=[];
-    if(kind==='music') {
+    if(kind==='prompt') {
+      const prompt=typeof body.prompt==='string'?body.prompt.trim():'';
+      if(!prompt||prompt.length>12000)return jobJson({error:'Enter a prompt between 1 and 12,000 characters.'},400);
+      const platforms=[...SOCIAL_PLATFORMS];
+      const bookSlug=typeof body.bookSlug==='string'?body.bookSlug:'';
+      let books:PlanBook[]=[];
+      if(bookSlug){
+        const response=await fetch('https://www.marlowquinn.com/api/books',{cache:'no-store',signal:AbortSignal.timeout(15000)});
+        if(!response.ok)throw Error('Book catalogue unavailable.');
+        const catalogue=await response.json();
+        books=(catalogue.books??[]).filter((b:PlanBook)=>b.slug===bookSlug);
+        if(!books.length)throw Error('Selected book not found.');
+      }
+      config={operation:'prompt',platforms,books,guidance:prompt};
+      tasks=[{ordinal:0,request:{directPrompt:prompt}}];
+    } else if(kind==='music') {
       const {data:rows,error}=await admin.from('social_posts').select('*').eq('user_id',user.id).in('platform',['tiktok','youtube']).eq('status','draft').not('media_path','is',null).gt('scheduled_at',new Date().toISOString()).order('scheduled_at').limit(180);
       if(error) throw new Error('Your TikTok media could not be loaded.');
       const selected=(rows as CalendarPost[]).filter(post=>!musicForPath(post.media_path));
@@ -113,7 +128,7 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
         if(!tasks.length) return jobJson({ok:true,message:'There is no missing AI media in this window.',status:'completed'});
       }
     }
-    const {error:insertError}=await admin.from('social_generation_runs').insert({id:runId,user_id:user.id,start_date:date,status:'generating',job_type:kind==='music'?'media':kind,config,total_tasks:tasks.length});
+    const {error:insertError}=await admin.from('social_generation_runs').insert({id:runId,user_id:user.id,start_date:date,status:'generating',job_type:kind==='music'||kind==='prompt'?'media':kind,config,total_tasks:tasks.length});
     if(insertError) return jobJson({error:insertError.code==='23505'?'Generation is already starting. Refresh to see its progress.':'The background job could not be saved.'},409);
     ownedRun=runId;
     const {error:taskError}=await admin.from('social_generation_tasks').insert(tasks.map(t=>({...t,run_id:runId,user_id:user.id})));
