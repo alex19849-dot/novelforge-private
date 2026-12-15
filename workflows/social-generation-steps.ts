@@ -248,7 +248,7 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
     }
     const campaign=campaignId(taskId,0),book=job.config.books[0],track=chooseSocialTrack(campaign,'reader_engagement');
     const poster=Boolean(book&&needsBookPoster(task.request.directPrompt));
-    const master=book&&poster?await savedMedia(recoveryKey(job.user_id,responseId,'direct-original-poster-v1','jpg'),async()=>composeDirectPoster(source,await originalCoverBytes(book.coverUrl),task.request.directPrompt!,book),'image/jpeg'):source;
+    const master=book&&poster?await savedMedia(recoveryKey(job.user_id,responseId,'direct-original-poster-v2','jpg'),async()=>composeDirectPoster(source,await originalCoverBytes(book.coverUrl),task.request.directPrompt!,book),'image/jpeg'):source;
     let review=task.result.direct_review as {passed:boolean;issues:string[]}|undefined;
     if(!review){
       try{review=await inspectDirectArtwork(ai(),master,task.request.directPrompt,book,book&&poster?await originalCoverBytes(book.coverUrl):undefined);}
