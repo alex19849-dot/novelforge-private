@@ -3,16 +3,13 @@ import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import StudioNav from "./StudioNav";
 import SocialCalendar from "./SocialCalendar";
-import StudioCreator from "./StudioCreator";
-import StudioSceneCreator from "./StudioSceneCreator";
+import PromptCreator from "./PromptCreator";
 import type { StudioBook } from "../../lib/social-creative-directions";
 import type { StudioView } from "../../lib/social-workspace";
 export default function SocialStudioPage() {
-  const [format, setFormat] = useState<"campaign" | "slides" | "poster">("campaign");
-  const [view, setView] = useState<StudioView>("overview"),
+  const [view, setView] = useState<StudioView>("create"),
     [books, setBooks] = useState<StudioBook[]>([]),
     [error, setError] = useState(""),
-    [loaded, setLoaded] = useState(false),
     [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let active = true;
@@ -31,7 +28,6 @@ export default function SocialStudioPage() {
           throw Error("Your book catalogue could not be loaded.");
         if (active) {
           setBooks(catalogue.books);
-          setLoaded(true);
         }
       } catch (failure) {
         if (active)
@@ -68,42 +64,12 @@ export default function SocialStudioPage() {
       </header>
       <StudioNav view={view} onChange={setView} />
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
-        {view === "create" && <div className="mb-5"><h2 className="mb-3 text-2xl font-semibold">Create content</h2><div className="grid grid-cols-3 gap-2" role="group" aria-label="Creation type">{(["campaign","poster","slides"] as const).map(mode=><button key={mode} type="button" aria-pressed={format===mode} onClick={()=>setFormat(mode)} className={`rounded-xl border px-2 py-3 text-sm font-semibold ${format===mode?"bg-rose-200 text-neutral-950":"border-white/15 text-neutral-300"}`}>{mode==="campaign"?"Daily campaign":mode==="poster"?"Book poster":"Scene slides"}</button>)}</div></div>}
-        <SocialCalendar
-          books={books}
-          seed={null}
-          onSeedUsed={() => {}}
-          view={view}
-          onNavigate={setView}
-          refreshKey={refresh}
-          showCampaign={format === "campaign"}
-        />
-        <div hidden={view !== "create" || format === "campaign"}>
-          {error && (
-            <p
-              role="alert"
-              className="mb-5 rounded-xl bg-red-400/10 p-4 text-sm text-red-200"
-            >
-              {error}
-            </p>
-          )}
-          {!loaded && !error ? (
-            <p role="status" className="py-12 text-center text-neutral-400">
-              Loading your books…
-            </p>
-          ) : format === "campaign" ? null : format === "slides" ? (
-            <StudioSceneCreator
-              books={books}
-              onSaved={() => setRefresh((n) => n + 1)}
-              onNavigate={setView}
-            />
-          ) : (
-            <StudioCreator
-              books={books}
-              onSaved={() => setRefresh((n) => n + 1)}
-              onNavigate={setView}
-            />
-          )}
+        {view === "create" && <div className="mb-8">
+          {error && <p role="alert" className="mb-4 text-red-200">{error} You can still create general content.</p>}
+          <PromptCreator books={books} onSaved={()=>setRefresh(n=>n+1)} onDrafts={()=>setView("drafts")} />
+        </div>}
+        <div hidden={view==="create"}>
+          <SocialCalendar books={books} seed={null} onSeedUsed={()=>{}} view={view} onNavigate={setView} refreshKey={refresh} showCampaign={false}/>
         </div>
       </section>
     </main>
