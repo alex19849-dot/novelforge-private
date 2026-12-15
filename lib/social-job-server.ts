@@ -1,5 +1,6 @@
+import {needsBookPoster} from './social-direct-poster';
 import {sameMediaDrafts} from './social-media-recovery';
-import {excerptCandidates} from './social-manuscript';
+import {excerptCandidates,normalizeTitle} from './social-manuscript';
 import 'server-only';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
@@ -51,12 +52,24 @@ export async function queueSocialJob(request: Request,kind:'plan'|'media'|'music
       const platforms=[...SOCIAL_PLATFORMS];
       const bookSlug=typeof body.bookSlug==='string'?body.bookSlug:'';
       let books:PlanBook[]=[];
+      if(!bookSlug&&needsBookPoster(prompt))return jobJson({error:'Select the book for this poster so its original cover and all tropes can be used.'},400);
       if(bookSlug){
         const response=await fetch('https://www.marlowquinn.com/api/books',{cache:'no-store',signal:AbortSignal.timeout(15000)});
         if(!response.ok)throw Error('Book catalogue unavailable.');
         const catalogue=await response.json();
         books=(catalogue.books??[]).filter((b:PlanBook)=>b.slug===bookSlug);
         if(!books.length)throw Error('Selected book not found.');
+        const book=books[0];
+        if(!book.blurb||!Array.isArray(book.tropes)||!book.coverUrl)throw Error('The selected book is missing its blurb, tropes or cover. No image request started.');
+        const {data:stories,error:storyError}=await admin.from('stories').select('id,title,chapters').eq('user_id',user.id);
+        if(storyError)throw Error('Manuscript sources could not be checked.');
+        book.excerpts=excerptCandidates(book.title,stories??[]);
+        const matches=(stories??[]).filter(s=>normalizeTitle(s.title)===normalizeTitle(book.title));
+        if(matches.length===1&&Array.isArray(matches[0].chapters)){
+          const chapters=matches[0].chapters as {title?:string;content?:string}[];
+          const perChapter=Math.min(16000,Math.floor(180000/Math.max(1,chapters.length)));
+          Object.assign(book,{manuscript:chapters.map(ch=>({title:ch.title??'',text:typeof ch.content==='string'?(ch.content.length<=perChapter?ch.content:ch.content.slice(0,Math.floor(perChapter*.4))+'\n[...middle sample...]\n'+ch.content.slice(Math.floor(ch.content.length/2),Math.floor(ch.content.length/2)+Math.floor(perChapter*.3))+'\n[...end sample...]\n'+ch.content.slice(-Math.floor(perChapter*.3))):''})).filter(ch=>ch.text)});
+        }
       }
       config={operation:'prompt',platforms,books,guidance:prompt};
       tasks=[{ordinal:0,request:{directPrompt:prompt}}];
