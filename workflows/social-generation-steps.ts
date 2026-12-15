@@ -211,13 +211,36 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
   if(task.request.directPrompt){
     const image=completedImage(response);
     if(!image?.result)throw new FatalError(noImageMessage(response));
-    let copies: {platform:SocialPlatform;title:string;caption:string;hashtags:string[]}[];
-    try{
-      const raw=response.output_text.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'');
-      copies=JSON.parse(raw).posts;
-      if(!Array.isArray(copies)||copies.length!==4||job.config.platforms.some(p=>copies.filter(x=>x.platform===p).length!==1)||copies.some(x=>typeof x.title!=='string'||!x.title.trim()||typeof x.caption!=='string'||!x.caption.trim()||!Array.isArray(x.hashtags)||x.hashtags.length!==5||x.hashtags.some(h=>typeof h!=='string'||!/^#[\p{L}\p{N}_]+$/u.test(h))))throw Error('Invalid copy');
-    }catch{throw new FatalError('The image response did not contain valid platform captions. No duplicate generation was purchased.');}
     const source=await savedMedia(recoveryKey(job.user_id,responseId,'direct-source','jpg'),async()=>Buffer.from(image.result,'base64'),'image/jpeg');
+    type Copy={platform:SocialPlatform;title:string;caption:string;hashtags:string[]};
+    const platforms:SocialPlatform[]=['facebook','instagram','tiktok','youtube'];
+    function readCopies(raw:string):Copy[] {
+      const start=raw.indexOf('{'),end=raw.lastIndexOf('}');
+      const parsed=JSON.parse(raw.slice(start,end+1));
+      const entries=parsed.posts;
+      if(!Array.isArray(entries))throw Error('Missing posts');
+      return platforms.map(platform=>{
+        const entry=entries.find(x=>String(x.platform).toLowerCase()===platform);
+        if(!entry||typeof entry.caption!=='string'||!entry.caption.trim())throw Error('Missing caption for '+platform);
+        const tags=Array.isArray(entry.hashtags)?entry.hashtags:typeof entry.hashtags==='string'?entry.hashtags.split(/\s+/):[];
+        const hashtags=[...new Set<string>(tags.filter((h:unknown)=>typeof h==='string').map((h:string)=>'#'+h.replace(/[^\p{L}\p{N}_]/gu,'')).filter((h:string)=>h.length>1))].slice(0,5);
+        return {platform,title:String(entry.title||entry.caption).trim().slice(0,platform==='youtube'?100:240),caption:entry.caption.trim().slice(0,1500),hashtags};
+      });
+    }
+    let copies:Copy[];
+    try{copies=readCopies(JSON.stringify({posts:task.result.direct_copies}));}
+    catch{
+      try{copies=readCopies(response.output_text??'');}
+      catch{
+        // An image tool response need not contain text. Repair copy separately, never regenerate the artwork.
+        const book=job.config.books[0];
+        const copyResponse=await ai().responses.create({model:'gpt-5.6-terra',reasoning:{effort:'low'},max_output_tokens:3000,text:{format:{type:'json_schema',name:'direct_social_copy',strict:true,schema:{type:'object',additionalProperties:false,properties:{posts:{type:'array',minItems:4,maxItems:4,items:{type:'object',additionalProperties:false,properties:{platform:{type:'string',enum:platforms},title:{type:'string'},caption:{type:'string'},hashtags:{type:'array',items:{type:'string'},minItems:5,maxItems:5}},required:['platform','title','caption','hashtags']}}},required:['posts']}}},input:[{role:'system',content:'Write four platform-specific social captions for the author prompt. One each for Facebook, Instagram, TikTok and YouTube. Preserve exact requested text, do not invent book facts or quotes. Five relevant hashtags, YouTube title <=100 characters. No image generation.'},{role:'user',content:JSON.stringify({prompt:task.request.directPrompt,book:book?{title:book.title,blurb:book.blurb,tropes:book.tropes,kindleUnlimited:book.kindleUnlimited,amazonUrl:book.amazonUrl}:null})}]},{timeout:60000,maxRetries:0});
+        try{copies=readCopies(copyResponse.output_text??'');}catch{throw new SafeSocialRetry('Artwork saved. Caption formatting needs retry; no replacement image purchased.');}
+      }
+      const checkpoint=await db.from('social_generation_tasks').update({result:{...task.result,direct_copies:copies}}).eq('id',taskId).eq('user_id',job.user_id);
+      if(checkpoint.error)throw new SafeSocialRetry('Artwork saved. Caption checkpoint could not be recorded.');
+      task.result={...task.result,direct_copies:copies};
+    }
     const campaign=campaignId(taskId,0),book=job.config.books[0],track=chooseSocialTrack(campaign,'reader_engagement');
     const feed=await savedMedia(job.user_id+'/calendar/'+taskId+'-direct.jpg',()=>renderSocialMedia(source,false,false,'contain'),'image/jpeg');
     const videoPath=job.user_id+'/calendar/'+taskId+'-direct-music-v'+MUSIC_VERSION+'-'+track.id+'.mp4';
