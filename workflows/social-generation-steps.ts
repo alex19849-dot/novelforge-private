@@ -30,7 +30,7 @@ import {validateStrategyCopy} from '../lib/social-strategy-validation';
 import {generalReaderBook} from '../lib/social-planner';
 type Assignment=StrategyAssignment;
 type Job={id:string;user_id:string;status:string;job_type:'plan'|'media';start_date:string;cancel_requested:boolean;config:{books:PlanBook[];platforms:SocialPlatform[];guidance:string;strategy?:{settings:StrategySettings;recent:{platform:string;caption:string;creativeBrief?:string}[];report:LearningReport|null}}};
-type Task={id:string;run_id:string;user_id:string;status:string;response_id:string|null;request:{assignments?:Assignment[];posts?:CalendarPost[];asset_mode?:'original_cover_overlay';music?:boolean};result:Record<string,unknown>};
+type Task={id:string;run_id:string;user_id:string;status:string;response_id:string|null;request:{directPrompt?:string;assignments?:Assignment[];posts?:CalendarPost[];asset_mode?:'original_cover_overlay';music?:boolean};result:Record<string,unknown>};
 const ai=()=>new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:30000,maxRetries:0});
 async function context(runId:string,taskId?:string) {
   const db=jobAdmin();
@@ -72,7 +72,13 @@ export async function submitTask(runId:string,taskId:string):Promise<string|null
   if(state==='resume') return task.response_id!;
   if(state==='blocked')throw new FatalError('A previous paid request is unconfirmed. No duplicate generation was purchased.');
   let request:OpenAI.Responses.ResponseCreateParamsNonStreaming;
-  if(job.job_type==='plan') {
+  if(task.request.directPrompt){
+    const book=job.config.books[0];
+    request={model:'gpt-6-astra',background:true,store:true,reasoning:{effort:'low'},max_output_tokens:3500,
+      instructions:'You are an author-controlled social content generator. Follow the user prompt directly for the image, without templates, creative rewrites, added characters, automatic layouts, or unrequested typography. Respect specified character appearances. Generate one finished image using the image tool, then return ONLY a JSON object with posts array containing facebook, instagram, tiktok and youtube, each with platform, title, caption and hashtags (five strings starting with #). Tailor copy to each platform and preserve any exact copy specified by the author. YouTube title at most 100 characters; captions at most 1500 characters. Use verified book facts only, no invented quotations or claims. Instagram is manual. No explicit sexual imagery. Keep all key visual content in central safe area for both portrait and feed exports.',
+      input:[{role:'user',content:task.request.directPrompt+(book?'\\nVerified book reference: '+JSON.stringify({title:book.title,blurb:book.blurb,tropes:book.tropes,kindleUnlimited:book.kindleUnlimited,amazonUrl:book.amazonUrl}):'')}],
+      tools:[{type:'image_generation',model:'gpt-image-2',size:'1024x1536',quality:'medium',output_format:'jpeg',output_compression:92,background:'opaque'}],tool_choice:'auto'};
+  } else if(job.job_type==='plan') {
     const assignments=task.request.assignments!;
     const {data:existing,error}=await db.from('social_posts').select('scheduled_at,platform').eq('user_id',job.user_id).gte('scheduled_at',londonSchedule(assignments[0].date,'00:00')).lt('scheduled_at',londonSchedule(addDays(assignments.at(-1)!.date,1),'00:00')).neq('status','cancelled');
     if(error) throw new FatalError('The calendar could not be checked. No new AI request was started.');
@@ -202,6 +208,31 @@ export async function persistTask(runId:string,taskId:string,responseId:string) 
   // Large base64 images never enter the workflow event log or the browser.
   const response=await ai().responses.retrieve(responseId);
   if(response.status!=='completed') throw new FatalError('The AI response is not complete.');
+  if(task.request.directPrompt){
+    const image=completedImage(response);
+    if(!image?.result)throw new FatalError(noImageMessage(response));
+    let copies: {platform:SocialPlatform;title:string;caption:string;hashtags:string[]}[];
+    try{
+      const raw=response.output_text.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'');
+      copies=JSON.parse(raw).posts;
+      if(!Array.isArray(copies)||copies.length!==4||job.config.platforms.some(p=>copies.filter(x=>x.platform===p).length!==1)||copies.some(x=>typeof x.title!=='string'||!x.title.trim()||typeof x.caption!=='string'||!x.caption.trim()||!Array.isArray(x.hashtags)||x.hashtags.length!==5||x.hashtags.some(h=>typeof h!=='string'||!/^#[\p{L}\p{N}_]+$/u.test(h))))throw Error('Invalid copy');
+    }catch{throw new FatalError('The image response did not contain valid platform captions. No duplicate generation was purchased.');}
+    const source=await savedMedia(recoveryKey(job.user_id,responseId,'direct-source','jpg'),async()=>Buffer.from(image.result,'base64'),'image/jpeg');
+    const campaign=campaignId(taskId,0),book=job.config.books[0],track=chooseSocialTrack(campaign,'reader_engagement');
+    const feed=await savedMedia(job.user_id+'/calendar/'+taskId+'-direct.jpg',()=>renderSocialMedia(source,false,false,'contain'),'image/jpeg');
+    const videoPath=job.user_id+'/calendar/'+taskId+'-direct-music-v'+MUSIC_VERSION+'-'+track.id+'.mp4';
+    await savedMedia(videoPath,async()=>renderSocialMedia(source,true,true,'contain',await socialTrackAudio(track)),'video/mp4');
+    if(!feed.length)throw new FatalError('The image export was empty.');
+    const rows=copies.map(copy=>{
+      const video=copy.platform==='tiktok'||copy.platform==='youtube';
+      return {campaign_id:campaign,generation_run_id:runId,user_id:job.user_id,book_slug:book?.slug??'',book_title:book?.title??'',platform:copy.platform,post_type:'reader_engagement',title:copy.title.trim().slice(0,copy.platform==='youtube'?100:240),caption:copy.caption.trim().slice(0,1500),hashtags:copy.hashtags,creative_brief:task.request.directPrompt,content_metadata:{direct_prompt:true},planned_media_type:video?'video':'image',media_type:video?'video':'image',media_path:video?videoPath:job.user_id+'/calendar/'+taskId+'-direct.jpg',scheduled_at:null,status:'draft'};
+    });
+    const saved=await db.from('social_posts').upsert(rows,{onConflict:'user_id,campaign_id,platform',ignoreDuplicates:true});
+    if(saved.error)throw new SafeSocialRetry('Saved artwork retained; drafts could not be attached.');
+    const done=await db.from('social_generation_tasks').update({status:'completed',result:{...task.result,path:videoPath}}).eq('id',taskId).eq('user_id',job.user_id);
+    if(done.error)throw new SafeSocialRetry('Draft progress could not be saved.');
+    await recordProgress(job);return;
+  }
   if(job.job_type==='plan') {
     let days;
     try { days=validateAiDays(JSON.parse(response.output_text),job.config.platforms,task.request.assignments!.map(d=>d.dayIndex)); }
