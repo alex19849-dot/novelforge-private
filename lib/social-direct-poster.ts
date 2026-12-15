@@ -19,23 +19,39 @@ export function directBackgroundBrief(prompt:string,book:PlanBook,palette:string
 }
 function esc(s:string){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function lines(s:string,max:number){const out:string[]=[];let line='';for(const w of s.split(/\s+/)){if(line&&line.length+w.length+1>max){out.push(line);line=w;}else line+=(line?' ':'')+w;}if(line)out.push(line);return out;}
+const POSTER_FONTS=[
+ {family:'DM Sans',file:'DMSans.ttf',match:/\bdm sans\b|\bsans[ -]serif\b|\bminimal(?:ist)?\b|\bclean\b/i},
+ {family:'DM Serif Display',file:'DMSerifDisplay-Regular.ttf',match:/\bdm serif(?: display)?\b|\bserif\b|\belegant\b|\beditorial\b|\bluxury\b|\bclassic\b/i},
+ {family:'Bebas Neue',file:'BebasNeue-Regular.ttf',match:/\bbebas(?: neue)?\b|\bcondensed\b|\bsport(?:y|s|ing)?\b|\bathletic\b|\bhockey\b|\bimpactful\b/i},
+ {family:'Caveat',file:'Caveat.ttf',match:/\bcaveat\b|\bhandwritten\b|\bhandwriting\b|\bcasual script\b/i},
+ {family:'Kalam',file:'Kalam-Bold.ttf',match:/\bkalam\b|\bbrush lettering\b|\bplayful\b|\bhand[ -]lettered\b/i},
+ {family:'Lobster Two',file:'LobsterTwo-BoldItalic.ttf',match:/\blobster(?: two)?\b|\bcursive\b|\bretro\b|\bromantic script\b|\bcalligraph(?:y|ic)\b/i},
+] as const;
+export function directPosterTypography(prompt:string,book:PlanBook){
+ const fontName=POSTER_FONTS.find(f=>new RegExp('\\\\b'+f.family.replace(/ /g,'\\\\s+')+'\\\\b','i').test(prompt));
+ const requested=fontName??POSTER_FONTS.find(f=>f.match.test(prompt));
+ const hook=requested??POSTER_FONTS.find(f=>f.match.test(book.subgenre??''))??POSTER_FONTS[1];
+ const body=fontName??(/\b(?:same font|single font|one font|consistent font)\b/i.test(prompt)?hook:POSTER_FONTS[0]);
+ return {hook,body,availability:body,device:POSTER_FONTS[0]};
+}
 export async function composeDirectPoster(background:Buffer,cover:Buffer,prompt:string,book:PlanBook){
  const spec=directPosterSpec(prompt,book),left=spec.left||spec.tropes.length?100:295,top=420,width=400,height=600;
  const fitted=await sharp(cover).resize(width,height,{fit:'contain',background:'#18181c'}).png().toBuffer();
  const elements:string[]=[];
- const textJobs:{text:string;x:number;y:number;size:number;width:number}[]=[];
- function textBlock(content:string,x:number,y:number,size:number,max:number,anchor='middle'){
+ const typography=directPosterTypography(prompt,book);
+ const textJobs:{text:string;x:number;y:number;size:number;width:number;font:typeof POSTER_FONTS[number]}[]=[];
+ function textBlock(content:string,x:number,y:number,size:number,max:number,role:keyof typeof typography='body',anchor='middle'){
    const list=lines(content,max);
-   for(let i=0;i<list.length;i++)textJobs.push({text:list[i],x,y:y+i*size*1.24,size,width:anchor==='middle'?Math.floor(2*Math.min(x,1024-x)-32):900});
+   for(let i=0;i<list.length;i++)textJobs.push({text:list[i],x,y:y+i*size*1.24,size,font:typography[role],width:role==='body'&&spec.tropes.length?350:anchor==='middle'?Math.floor(2*Math.min(x,1024-x)-32):900});
  }
- if(spec.hook){const size=Math.min(58,Math.floor(820/Math.max(12,Math.min(30,spec.hook.length))/.62));elements.push('<rect x="65" y="125" width="894" height="235" rx="22" fill="#16121b" opacity=".76"/>');textBlock(spec.hook,512,205,size,29);}
- if(spec.device){elements.push('<rect x="'+(left-20)+'" y="'+(top-20)+'" width="'+(width+40)+'" height="'+(height+72)+'" rx="26" fill="#16161b" stroke="#777" stroke-width="3"/>');textBlock('kindle',left+width/2,top+height+32,17,25);}
+ if(spec.hook){const size=Math.min(58,Math.floor(820/Math.max(12,Math.min(30,spec.hook.length))/.62));elements.push('<rect x="65" y="125" width="894" height="235" rx="22" fill="#16121b" opacity=".76"/>');textBlock(spec.hook,512,205,size,29,'hook');}
+ if(spec.device){elements.push('<rect x="'+(left-20)+'" y="'+(top-20)+'" width="'+(width+40)+'" height="'+(height+72)+'" rx="26" fill="#16161b" stroke="#777" stroke-width="3"/>');textBlock('kindle',left+width/2,top+height+32,17,25,'device');}
  if(spec.tropes.length){const all=spec.tropes.flatMap(t=>lines(t,22));const size=Math.min(30,Math.floor(570/Math.max(1,all.length+spec.tropes.length*.5)/1.35));if(size<16)throw Error('Too many tropes for this poster at a readable size.');elements.push('<rect x="535" y="390" width="390" height="680" rx="22" fill="#16121b" opacity=".78"/>');let y=435;for(const trope of spec.tropes){textBlock(trope,730,y,size,22);y+=lines(trope,22).length*size*1.24+size*.65;}}
- if(spec.availability){elements.push('<rect x="120" y="1110" width="784" height="120" rx="20" fill="#16121b" opacity=".8"/>');textBlock(spec.availability,512,1185,40,32);}
+ if(spec.availability){elements.push('<rect x="120" y="1110" width="784" height="120" rx="20" fill="#16121b" opacity=".8"/>');textBlock(spec.availability,512,1185,40,32,'availability');}
  const overlay=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536">'+elements.join('')+'</svg>');
  const textLayers=await Promise.all(textJobs.map(async t=>{
    // Explicit bundled TTF: do not depend on fonts installed in a serverless runtime.
-   const rendered=await sharp({text:{text:'<span foreground="white">'+esc(t.text)+'</span>',font:'DM Sans '+t.size,fontfile:join(process.cwd(),'assets','social-fonts','DMSans.ttf'),rgba:true,dpi:72}}).png().toBuffer();
+   const rendered=await sharp({text:{text:'<span foreground="white">'+esc(t.text)+'</span>',font:t.font.family+' '+t.size,fontfile:join(process.cwd(),'assets','social-fonts',t.font.file),rgba:true,dpi:72}}).png().toBuffer();
    const scaled=await sharp(rendered).resize({width:t.width,height:Math.ceil(t.size*1.15),fit:'inside',withoutEnlargement:true}).png().toBuffer();
    const meta=await sharp(scaled).metadata();
    if(!meta.width||!meta.height)throw Error('Bundled font failed to render poster text.');
