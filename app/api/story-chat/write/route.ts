@@ -249,7 +249,7 @@ function explicitSpecialistScenes(
       instruction: beat.instruction,
       wordTarget:
         typeof beat.approximateWordTarget === "number"
-          ? Math.max(500, Math.min(1800, beat.approximateWordTarget))
+          ? Math.max(1, Math.min(sectionBrief.targetWordRange?.maximum ?? 4000, beat.approximateWordTarget))
           : 900,
     }));
 }

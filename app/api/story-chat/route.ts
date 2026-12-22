@@ -1648,6 +1648,12 @@ the chapter contains a labelled beat. Ordinary non-explicit kissing alone does
 not require a specialist assignment. Preserve the author's requested events,
 boundaries without adding new acts.
 
+For guided chapters with a saved heat trajectory, use accepted events to judge
+whether a planned intimacy beat belongs in this chapter. If it does, include it
+as its own ordered beat and assign the specialist when it is an on-page sexual
+scene. Fit it to the chapter's intended events and word range. An approved
+chapter brief, explicit exclusion or endpoint takes priority over general pacing.
+
 Extract every event or development the user explicitly requires into
 requiredBeats. Keep the intended order. Each instruction must remain concrete
 and specific. Do not collapse distinct requirements into generic summaries such
@@ -1657,8 +1663,10 @@ when the user supplied the actual actions that create that change.
 requiredBeats records WHAT must happen, not HOW to write it. Do not invent
 dialogue, internal thoughts, descriptions, jokes, gestures, micro-actions or
 connective tissue. Do not add major events merely to make the contract feel
-complete. approximateWordTarget must be null unless the user allocated space to
-that beat or the supplied target makes an allocation explicit and unambiguous.
+complete. Set approximateWordTarget when the author allocates space or the supplied target
+makes an allocation explicit. For a guided chapter with a planned specialist
+scene, you may allocate a flexible word target to that scene within the chapter
+budget. Leave enough space for the other required events. Otherwise use null.
 
 ENDPOINT AND EXCLUSIONS
 

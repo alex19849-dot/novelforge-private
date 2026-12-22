@@ -8,6 +8,7 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const words = (value: unknown, max = 2000) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const fullText = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const list = (value: unknown, max = 30) => Array.isArray(value) ? value.filter((v): v is string => typeof v === "string").map(v => words(v, 350)).filter(Boolean).slice(0, max) : [];
 const json = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -71,16 +72,16 @@ export async function POST(request: Request) {
     const action = words(body.action, 30);
 
     if (action === "ideas") {
-      const requestText = words(body.request);
+      const requestText = fullText(body.request);
       if (!requestText) return json({ error: "Tell NovelForge what kind of story you want." }, 400);
       const rejected = list(body.rejected, 100);
       const count = body.count === 1 ? 1 : 3;
-      const result = await modelJson(openai, `Give exactly ${count} distinct, commercially interesting MM romance story concept${count === 1 ? "" : "s"}. Each must have a concise title, a 2-3 sentence synopsis, a short distinction describing its unique engine, and a concrete visualPrompt for an atmospheric image of the setting, a story-specific object or fully clothed adult characters. Keep the visualPrompt nonsexual even if the novel is high heat; the story synopsis may still describe its adult romance accurately. The concepts must differ from all rejected or already displayed ideas in central situation, relationship dynamic and external conflict, not merely wording or names. Never recycle rejected ideas. Do not force a chapter count, investigation plot or fixed escalation. Return {"ideas":[{"title":"","synopsis":"","distinction":"","visualPrompt":""}]}.`, { request: requestText, rejected });
+      const result = await modelJson(openai, `Give exactly ${count} distinct, commercially interesting MM romance story concept${count === 1 ? "" : "s"}. Each must have a concise title, a readable 4–6 sentence synopsis covering both leads, what each wants, the risk they pose to each other, and the external conflict, plus a short distinction describing its unique engine. Follow the requested tone and heat in the concept, and a concrete visualPrompt for an atmospheric image of the setting, a story-specific object or fully clothed adult characters. Keep the visualPrompt nonsexual even if the novel is high heat; the story synopsis may still describe its adult romance accurately. The concepts must differ from all rejected or already displayed ideas in central situation, relationship dynamic and external conflict, not merely wording or names. Never recycle rejected ideas. Do not force a chapter count, investigation plot or fixed escalation. Return {"ideas":[{"title":"","synopsis":"","distinction":"","visualPrompt":""}]}.`, { request: requestText, rejected });
       const raw = Array.isArray(result.ideas) ? result.ideas : [];
       if (raw.length !== count) throw new Error("NovelForge did not return the requested story ideas. Try again.");
       const ideas = await Promise.all(raw.map(async (value, index) => {
         const idea = value && typeof value === "object" ? value as Record<string, unknown> : {};
-        const title = words(idea.title, 100), synopsis = words(idea.synopsis, 600), distinction = words(idea.distinction, 250);
+        const title = words(idea.title, 100), synopsis = fullText(idea.synopsis), distinction = fullText(idea.distinction);
         if (!title || !synopsis || !distinction) throw new Error("An idea was incomplete. Try another set.");
         return { id: crypto.randomUUID(), title, synopsis, distinction,
           imageUrl: await optionalArtwork(openai, userId, storyId, words(idea.visualPrompt, 700) || "An atmospheric location or distinctive object from this story, with no people.", `idea ${index + 1}`) };
@@ -90,7 +91,7 @@ export async function POST(request: Request) {
 
     if (action === "select") {
       const concept = body.concept && typeof body.concept === "object" ? body.concept as Record<string, unknown> : {};
-      const title = words(concept.title, 100), synopsis = words(concept.synopsis, 700);
+      const title = words(concept.title, 100), synopsis = fullText(concept.synopsis), distinction = fullText(concept.distinction);
       if (!title || !synopsis) return json({ error: "Choose a story idea first." }, 400);
       const { data: otherStories } = await jobAdmin().from("stories").select("form").eq("user_id", userId).limit(500);
       const priorNames = [...new Set([...list(body.priorNames, 200), ...(otherStories ?? []).flatMap(story => {
@@ -98,8 +99,8 @@ export async function POST(request: Request) {
         return list(bible?.characters, 40).map(entry => entry.split(":")[0]);
       })])].slice(0, 500);
       const length = requestedStoryLength(words(body.request)) ?? "novel";
-      const direction = `Develop this chosen MM romance in one step, no questionnaire. Return {"relationship":"","subgenre":"","setting":"","pov":"","heatLevel":"","burnPacing":"","tropes":[""],"notes":[""],"acts":[{"goal":"","turningPoint":""}],"characters":[{"name":"","description":"","visualPrompt":""},{"name":"","description":"","visualPrompt":""}],"world":{"label":"","description":"","visualPrompt":""}}. Exactly two distinct adult leads, with different voices, drives and ways of behaving. Believable varied full names, including surnames; avoid reused first names and surnames from prior books. Never default to Blackthorn or Mercer. Real-world places where suitable, plausible fictional places otherwise. Supply exactly three flexible acts for the requested format. For each, give a concrete story-specific goal and a decisive turning point. Act 1 sets up the premise and ends in a choice that changes the relationship or stakes. Act 2 develops both arcs and ends in a consequential choice or complication. Act 3 pays off the major threads and describes the intended ending. Honor any acts or ending the author already supplied. Scale the number of threads and complexity to the format. Leave chapter events and the route between turning points open to author choices. Visual prompts describe a fully clothed adult character or an atmospheric setting, never sexual activity; the Bible can retain the author's requested heat.`;
-      let result = await modelJson(openai, direction, { title, synopsis, authorRequest: words(body.request), format: STORY_LENGTHS[length], priorNames });
+      const direction = `Develop this chosen MM romance in one step, no questionnaire. Return {"relationship":"","subgenre":"","setting":"","pov":"","heatLevel":"","burnPacing":"","heatTrajectory":"","tropes":[""],"notes":[""],"acts":[{"goal":"","turningPoint":""}],"characters":[{"name":"","description":"","visualPrompt":""},{"name":"","description":"","visualPrompt":""}],"world":{"label":"","description":"","visualPrompt":""}}. Exactly two distinct adult leads. Give each a concrete ambition, a line he would cross and a choice that costs him something when the premise calls for moral ambiguity. Give each a short voice profile in the character description covering vocabulary, rhythm, how he talks under pressure and one short sample line. Match the period and the author's register. Write heatTrajectory as an editable, story-specific plan covering the first on-page intimacy beat, its intended frequency when requested and how it develops across the three acts. For a requested frequent-heat story, establish it early and carry it through the acts, tying it to character decisions and plot consequences. Respect lower heat and explicit author boundaries. Leave the exact chapter placement flexible unless the author specifies it. Believable varied full names, including surnames; avoid reused first names and surnames from prior books. Never default to Blackthorn or Mercer. Real-world places where suitable, plausible fictional places otherwise. Supply exactly three flexible acts for the requested format. For each, give a concrete story-specific goal and a decisive turning point. Act 1 sets up the premise and ends in a choice that changes the relationship or stakes. Act 2 develops both arcs and ends in a consequential choice or complication. Act 3 pays off the major threads and describes the intended ending. Honor any acts or ending the author already supplied. Scale the number of threads and complexity to the format. Leave chapter events and the route between turning points open to author choices. Visual prompts describe a fully clothed adult character or an atmospheric setting, never sexual activity; the Bible can retain the author's requested heat.`;
+      let result = await modelJson(openai, direction, { title, synopsis, distinction, authorRequest: fullText(body.request), format: STORY_LENGTHS[length], priorNames });
       const taken = new Set(priorNames.map(name => name.toLowerCase().trim()));
       const takenFirst = new Set(priorNames.map(name => name.toLowerCase().trim().split(/\s+/)[0]));
       const takenLast = new Set([...priorNames.map(name => name.toLowerCase().trim().split(/\s+/).at(-1)), "blackthorn", "mercer"]);
@@ -109,7 +110,7 @@ export async function POST(request: Request) {
         const surnames = names.map(name => name.split(/\s+/).at(-1));
         if (names.length === 2 && names[0] !== names[1] && firstNames[0] !== firstNames[1] && surnames[0] !== surnames[1] && names.every((name, i) => name && !taken.has(name) && !takenFirst.has(firstNames[i]) && !takenLast.has(surnames[i]))) break;
         if (attempt === 1) throw new Error("NovelForge could not find distinct names. Ask for another set.");
-        result = await modelJson(openai, direction, { title, synopsis, authorRequest: words(body.request), format: STORY_LENGTHS[length], priorNames, rejectedNames: names });
+        result = await modelJson(openai, direction, { title, synopsis, distinction, authorRequest: fullText(body.request), format: STORY_LENGTHS[length], priorNames, rejectedNames: names });
       }
       const arc = storyArcFrom({ length, acts: result.acts });
       if (!arc) throw new Error("The three-act plan was incomplete. Try opening this idea again.");
@@ -118,24 +119,28 @@ export async function POST(request: Request) {
       const world = result.world && typeof result.world === "object" ? result.world as Record<string, unknown> : {};
       const candidates = [...rawCharacters, world].map(v => v && typeof v === "object" ? v as Record<string, unknown> : {});
       const assets = await Promise.all(candidates.map(async (value, index) => {
-        const label = words(value.name || value.label, 100), description = words(value.description, 900);
+        const label = words(value.name || value.label, 100), description = fullText(value.description);
         if (!label || !description) throw new Error("The visual setup was incomplete. Try again.");
         return { id: crypto.randomUUID(), label, description, imageUrl: await optionalArtwork(openai, userId, storyId, words(value.visualPrompt, 800) || (index === 2 ? "Atmospheric view of a story setting with distinctive architecture and light." : "Portrait of an adult fictional character in everyday clothing, with a contextual background."), index === 2 ? "world" : "character") };
       }));
       const characters = assets.slice(0, 2).map(asset => `${asset.label}: ${asset.description}`);
-      const bible = { arc, premise: synopsis, relationship: words(result.relationship, 500), subgenre: words(result.subgenre, 100), setting: words(result.setting, 500) || assets[2].description,
+      const bible = { arc, premise: synopsis, relationship: words(result.relationship, 500), subgenre: words(result.subgenre, 100), setting: fullText(result.setting) || assets[2].description,
         pov: words(result.pov, 100) || "First person present", heatLevel: words(result.heatLevel, 100) || "Author directed", burnPacing: words(result.burnPacing, 100) || "Author directed",
-        tropes: list(result.tropes, 10), characters, notes: list(result.notes, 10) };
+        tropes: list(result.tropes, 10), characters, notes: [
+          distinction && `What makes this story distinct: ${distinction}`,
+          fullText(result.heatTrajectory) && `Heat trajectory: ${fullText(result.heatTrajectory)}`,
+          ...list(result.notes, 10),
+        ].filter(Boolean) };
       return json({ title, bible, assets });
     }
 
     if (action === "directions") {
       const chapter = typeof body.chapter === "string" ? body.chapter.trim().slice(-15000) : "";
       if (!chapter) return json({ error: "Finish the chapter before choosing what happens next." }, 400);
-      const result = await modelJson(openai, `Suggest exactly three fresh, specific and distinct ways the NEXT chapter could move, grounded in the accepted chapter ending and established continuity. Each direction is one or two sentences, describes action and character choice rather than a vague theme. Vary the balance of romance, humour and external complication. All three choices must preserve the story bible, continuity, any approved guidance and its exact planned ending. Vary the route through required beats, never replace or contradict them. Use pacingGuidance to move all three choices toward the next unresolved turning point, varying how it is approached. Treat length as flexible and do not prescribe heat. Return {"directions":[{"title":"","direction":""}]}.`, { number: body.number, bible: body.bible, pacingGuidance: words(body.pacingGuidance, 7000), memory: body.memory, chapter, approvedGuidance: words(body.approvedGuidance, 24000) });
+      const result = await modelJson(openai, `Suggest exactly three fresh, specific and distinct ways the NEXT chapter could move, grounded in the accepted chapter ending and established continuity. Each direction is one or two sentences, describes action and character choice rather than a vague theme. Vary the balance of romance, humour and external complication. All three choices must preserve the story bible, continuity, any approved guidance and its exact planned ending. Vary the route through required beats, never replace or contradict them. Use pacingGuidance to move all three choices toward the next unresolved turning point, varying how it is approached. Treat length as flexible. Read the saved heat trajectory and accepted chapters to decide whether an intimacy beat belongs next. If it is due, offer three different ways to integrate it into character choices and plot consequences. Follow any approved chapter guidance and its endpoint over general heat pacing. Return {"directions":[{"title":"","direction":""}]}.`, { number: body.number, bible: body.bible, pacingGuidance: words(body.pacingGuidance, 7000), memory: body.memory, chapter, approvedGuidance: words(body.approvedGuidance, 24000) });
       const raw = Array.isArray(result.directions) ? result.directions : [];
       if (raw.length !== 3) throw new Error("NovelForge did not return three next-chapter directions.");
-      return json({ directions: raw.map(value => { const item = value && typeof value === "object" ? value as Record<string, unknown> : {}; return { id: crypto.randomUUID(), title: words(item.title, 90), direction: words(item.direction, 500) }; }) });
+      return json({ directions: raw.map(value => { const item = value && typeof value === "object" ? value as Record<string, unknown> : {}; return { id: crypto.randomUUID(), title: words(item.title, 90), direction: fullText(item.direction) }; }) });
     }
     return json({ error: "Unknown guided-story action." }, 400);
   } catch (error) {

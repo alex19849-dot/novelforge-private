@@ -51,6 +51,7 @@ export function guidedChapterInput(story: StoryWorkspace, direction: string, ext
     approved && `Follow the saved author-approved guidance below. It takes priority over the optional direction; retain its continuity, required beats and ending.\n${approved}`,
     story.storyBible.arc && `Flexible pacing context (author direction and approved guidance take priority):\n${storyArcGuidance(story.storyBible.arc, story.chapters)}`,
     direction && `Direction: ${direction}`,
+    "Use any saved heat trajectory to pace this chapter alongside the plot. Follow my current direction, approved chapter guidance and endpoint first.",
     extra && `Additional author guidance: ${extra}`,
     !direction && !approved && (number === 1 ? "Begin this story with an opening grounded in its characters and premise." : "Continue from the last accepted chapter, following the existing story plan and endpoint."),
   ].filter(Boolean).join("\n\n");
