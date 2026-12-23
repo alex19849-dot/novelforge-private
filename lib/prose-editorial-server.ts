@@ -114,36 +114,38 @@ export function parseEditorialRepairs(raw: unknown, targets: EditorialTarget[]):
 /** Exactly one provider request, no SDK retries, fallback provider or automatic replay. */
 export async function executeEditorialCall(plan: EditorialCall, diagnostics: GenerationDiagnostic[]): Promise<unknown> {
   const model = plan.writer === 'mini' ? EDITORIAL_MODEL : plan.writer === 'aion' ? 'aion-labs/aion-3.5' : PROSE_WRITER.model;
-  const aion = plan.writer === 'aion', key = aion ? process.env.OPENROUTER_API_KEY : process.env.OPENAI_API_KEY;
+  const aion = plan.writer === 'aion';
+  const usesOpenRouter = plan.writer !== 'mini';
+  const key = usesOpenRouter ? process.env.OPENROUTER_API_KEY : process.env.OPENAI_API_KEY;
   if (!key) throw Error('The automatic editing provider is not configured.');
   const messages = [{ role: 'system', content: plan.system }, { role: 'user', content: plan.prompt }];
-  const body = aion
-    ? { model, messages: [{ ...messages[0], content: messages[0].content + '\nJSON schema:\n' + JSON.stringify(plan.schema) }, messages[1]], response_format: { type: 'json_object' }, reasoning: { effort: 'low' }, temperature: .3, max_tokens: plan.maxOutput, provider: { allow_fallbacks: false } }
+  const body = usesOpenRouter
+    ? { model, messages: [{ ...messages[0], content: messages[0].content + '\nJSON schema:\n' + JSON.stringify(plan.schema) }, messages[1]], response_format: { type: 'json_object' }, reasoning: { effort: 'low' }, ...(aion ? { temperature: .3 } : {}), max_tokens: plan.maxOutput, provider: { allow_fallbacks: false } }
     : { model, input: messages, text: { format: { type: 'json_schema', name: 'editorial_result', strict: true, schema: plan.schema } }, reasoning: { effort: plan.writer === 'mini' ? 'none' : 'low' }, max_output_tokens: plan.maxOutput, service_tier: 'default', store: false };
   const started = Date.now();
   let inputTokens = 0, outputTokens = 0, costUsd: number | null = null, reported = false;
   let failure: string | undefined;
   try {
-    const response = await fetch(aion ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/responses', {
+    const response = await fetch(usesOpenRouter ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/responses', {
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(150000),
     });
     const raw = await response.json();
     const usage = raw.usage;
-    inputTokens = (aion ? usage?.prompt_tokens : usage?.input_tokens) ?? 0;
-    outputTokens = (aion ? usage?.completion_tokens : usage?.output_tokens) ?? 0;
+    inputTokens = (usesOpenRouter ? usage?.prompt_tokens : usage?.input_tokens) ?? 0;
+    outputTokens = (usesOpenRouter ? usage?.completion_tokens : usage?.output_tokens) ?? 0;
     const rates = plan.writer === 'mini' ? [.75,4.5] : aion ? [3,6] : [PROSE_WRITER.input, PROSE_WRITER.output];
-    reported = aion && typeof usage?.cost === 'number' && Number.isFinite(usage.cost);
+    reported = usesOpenRouter && typeof usage?.cost === 'number' && Number.isFinite(usage.cost);
     costUsd = reported ? usage.cost : usage ? (inputTokens * rates[0] + outputTokens * rates[1]) / 1e6 : null;
     if (!response.ok || raw.error) throw Error('The automatic editor provider request failed. No automatic retry was started.');
-    if (aion ? raw.choices?.[0]?.finish_reason !== 'stop' || raw.choices?.[0]?.message?.refusal : raw.status !== 'completed' || raw.incomplete_details || raw.output?.some((item: { content?: { type: string }[] }) => item.content?.some(c => c.type === 'refusal'))) throw Error('The automatic editor did not finish its response. The draft is preserved.');
+    if (usesOpenRouter ? raw.choices?.[0]?.finish_reason !== 'stop' || raw.choices?.[0]?.message?.refusal : raw.status !== 'completed' || raw.incomplete_details || raw.output?.some((item: { content?: { type: string }[] }) => item.content?.some(c => c.type === 'refusal'))) throw Error('The automatic editor did not finish its response. The draft is preserved.');
     if (costUsd !== null && costUsd > plan.ceilingUsd + .000001) throw Error('The provider reported editing costs above the reserved estimate. Further editing has stopped.');
-    const output = aion ? raw.choices[0].message.content : (raw.output ?? []).flatMap((x: { content?: { type: string; text?: string }[] }) => x.content ?? []).filter((x: { type: string }) => x.type === 'output_text').map((x: { text?: string }) => x.text ?? '').join('\n');
+    const output = usesOpenRouter ? raw.choices[0].message.content : (raw.output ?? []).flatMap((x: { content?: { type: string; text?: string }[] }) => x.content ?? []).filter((x: { type: string }) => x.type === 'output_text').map((x: { text?: string }) => x.text ?? '').join('\n');
     return JSON.parse(output);
   } catch (error) {
     failure = error instanceof Error ? error.message : 'The automatic editing call failed.';
     throw error;
   } finally {
-    diagnostics.push({ stage: plan.stage, provider: aion ? 'openrouter' : 'openai', model, status: failure ? 'failed' : 'succeeded', inputTokens, outputTokens, totalTokens: inputTokens + outputTokens, costUsd, costType: reported ? 'reported' : costUsd === null ? 'unavailable' : 'estimated', durationMs: Date.now() - started, attempt: 1, ...(failure ? { error: failure } : {}) });
+    diagnostics.push({ stage: plan.stage, provider: usesOpenRouter ? 'openrouter' : 'openai', model, status: failure ? 'failed' : 'succeeded', inputTokens, outputTokens, totalTokens: inputTokens + outputTokens, costUsd, costType: reported ? 'reported' : costUsd === null ? 'unavailable' : 'estimated', durationMs: Date.now() - started, attempt: 1, ...(failure ? { error: failure } : {}) });
   }
 }
 

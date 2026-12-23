@@ -76,9 +76,10 @@ export async function POST(request: Request) {
     const isAion = selectedWriter.model === "aion";
     const proseWriter = selectPassageEditor(passage, body.storyState, text(body.instruction));
     model = isAion ? "aion-labs/aion-3.5" : proseWriter.model;
-    provider = isAion ? "openrouter" : "openai";
-    if (!(isAion ? process.env.OPENROUTER_API_KEY : process.env.OPENAI_API_KEY)) {
-      return NextResponse.json({ error: `${isAion ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY"} is not configured.`, diagnostics }, { status: 500 });
+    const usesOpenRouter = isAion || model === selectedProseWriter().model;
+    provider = usesOpenRouter ? "openrouter" : "openai";
+    if (!(usesOpenRouter ? process.env.OPENROUTER_API_KEY : process.env.OPENAI_API_KEY)) {
+      return NextResponse.json({ error: `${usesOpenRouter ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY"} is not configured.`, diagnostics }, { status: 500 });
     }
     const authorStyleContext = await requestStyleContext(request);
     const prompt = [
@@ -112,16 +113,16 @@ export async function POST(request: Request) {
     let replacement = "";
     startedAt = Date.now();
     called = true;
-    if (isAion) {
+    if (usesOpenRouter) {
       const openrouter = new OpenAI({
         apiKey: process.env.OPENROUTER_API_KEY,
         baseURL: process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1",
         maxRetries: 0, timeout: 240_000,
       });
       const response = await openrouter.chat.completions.create({
-        model, messages: [{ role: "system", content: system + "\n\n" + AION_SENTENCE_RHYTHM_INSTRUCTION }, { role: "user", content: prompt }],
-        max_tokens: tokenLimit, temperature: 0.6, top_p: 0.9,
-        frequency_penalty: 0, presence_penalty: 0,
+        model, messages: [{ role: "system", content: isAion ? system + "\n\n" + AION_SENTENCE_RHYTHM_INSTRUCTION : system }, { role: "user", content: prompt }],
+        max_tokens: tokenLimit,
+        ...(isAion ? { temperature: 0.6, top_p: 0.9, frequency_penalty: 0, presence_penalty: 0 } : { reasoning: { effort: "low" as const } }),
       });
       const usage = response.usage as (typeof response.usage & { cost?: number });
       inputTokens = usage?.prompt_tokens ?? 0;
@@ -131,7 +132,7 @@ export async function POST(request: Request) {
         costUsd = usage.cost; costType = "reported";
       }
       const choice = response.choices[0];
-      if (choice?.finish_reason !== "stop") throw new Error("Aion did not finish the replacement. Your chapter is unchanged.");
+      if (choice?.finish_reason !== "stop") throw new Error(`${isAion ? "Aion" : "Claude Sonnet 5.6"} did not finish the replacement. Your chapter is unchanged.`);
       replacement = choice.message.content?.trim() ?? "";
     } else {
       const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 0, timeout: 240_000 });

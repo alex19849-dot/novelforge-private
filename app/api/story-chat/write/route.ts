@@ -77,6 +77,7 @@ type WriterRequest = {
 };
 
 type Usage = {
+  cost?: number;
   input_tokens?: number;
   output_tokens?: number;
   total_tokens?: number;
@@ -1218,18 +1219,19 @@ function diagnostic(input: {
   const inputTokens = input.usage?.input_tokens ?? 0;
   const outputTokens = input.usage?.output_tokens ?? 0;
   const cachedTokens = input.usage?.input_tokens_details?.cached_tokens ?? 0;
-  const costUsd = proseCostEstimate(input.writer.model, inputTokens, outputTokens, cachedTokens);
+  const reported = typeof input.usage?.cost === "number" && Number.isFinite(input.usage.cost);
+  const costUsd = reported ? input.usage?.cost ?? null : proseCostEstimate(input.writer.model, inputTokens, outputTokens, cachedTokens);
 
   return {
     stage: "chapter_section_writing",
-    provider: "openai",
+    provider: "openrouter",
     model: input.writer.model,
     status: input.status,
     inputTokens,
     outputTokens,
     totalTokens: input.usage?.total_tokens ?? inputTokens + outputTokens,
     costUsd,
-    costType: "estimated",
+    costType: reported ? "reported" : "estimated",
     durationMs: input.durationMs,
     attempt: input.attempt,
     ...(input.error ? { error: input.error } : {}),
@@ -1240,9 +1242,9 @@ export async function POST(request: Request) {
   const diagnostics: GenerationDiagnostic[] = [];
 
   try {
-    if (!process.env.OPENAI_API_KEY) {
+    if (!process.env.OPENROUTER_API_KEY) {
       return NextResponse.json(
-        { error: "OPENAI_API_KEY is not configured." },
+        { error: "OPENROUTER_API_KEY is not configured." },
         { status: 500 },
       );
     }
@@ -1454,46 +1456,31 @@ export async function POST(request: Request) {
       let usage: Usage | undefined;
 
       try {
-        const response = await openai.responses.create({
+        const response = await openrouter.chat.completions.create({
           model: writer.model,
-          reasoning: {
-            effort: "low",
-          },
-          input: [
-            {
-              role: "system",
-              content:
-                mainWriterSystemPrompt(specialistScenes.length > 0, action, isGuidedStory(body.storyState)),
-            },
+          ...{ reasoning: { effort: "low" as const } },
+          messages: [
+            { role: "system", content: mainWriterSystemPrompt(specialistScenes.length > 0, action, isGuidedStory(body.storyState)) },
             { role: "user", content: writingPrompt },
           ],
-          text: {
-            verbosity: "medium",
-          },
-          max_output_tokens: maxOutputTokens,
+          max_tokens: maxOutputTokens,
         });
-        usage = response.usage as Usage | undefined;
-
-        if (response.status === "incomplete") {
-          const reasoningTokens =
-            usage?.output_tokens_details?.reasoning_tokens ?? 0;
-          const visibleOutputTokens = Math.max(
-            0,
-            (usage?.output_tokens ?? 0) - reasoningTokens,
-          );
-
-          throw new Error(
-            `The writing model did not complete the section because ${
-              response.incomplete_details?.reason ??
-              "the response was interrupted"
-            }. It used ${reasoningTokens.toLocaleString()} hidden reasoning tokens and approximately ${visibleOutputTokens.toLocaleString()} visible output tokens.`,
-          );
-        }
-
-        const raw = response.output_text;
-        if (response.output?.some((item) => item.type === "message" && item.content.some((part) => part.type === "refusal"))) {
+        const providerUsage = response.usage as (typeof response.usage & { cost?: number });
+        usage = providerUsage ? {
+          input_tokens: providerUsage.prompt_tokens,
+          output_tokens: providerUsage.completion_tokens,
+          total_tokens: providerUsage.total_tokens,
+          input_tokens_details: { cached_tokens: providerUsage.prompt_tokens_details?.cached_tokens },
+          cost: providerUsage.cost,
+        } : undefined;
+        const choice = response.choices[0];
+        if (choice?.message.refusal || choice?.finish_reason === "content_filter") {
           throw new Error(`${writer.label} returned a refusal rather than chapter prose. The existing draft is preserved.`);
         }
+        if (choice?.finish_reason !== "stop") {
+          throw new Error(`${writer.label} did not complete the section (${choice?.finish_reason ?? "no output"}). The existing draft is preserved.`);
+        }
+        const raw = choice.message.content;
 
         if (!raw?.trim()) {
           throw new TechnicalWriterError(
@@ -1506,7 +1493,7 @@ export async function POST(request: Request) {
           raw,
           chapterTitle,
           povCharacter,
-          response.status === "completed",
+          true,
         ), povCharacter, body.storyBible);
         if (!specialistScenes.length) {
           validateSection(section, action === "continue" ? 0 : 120);
