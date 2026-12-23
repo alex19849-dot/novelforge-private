@@ -2,7 +2,7 @@ import { requestedSpecialSection, specialSectionTitle } from "../../../lib/story
 import { chapterGuidanceSourceKey } from "../../../lib/chapter-guidance";
 import { draftChapterGuidance } from "../../../lib/chapter-guidance-provider";
 import { requestsChapterGeneration } from "../../../lib/chapter-request";
-import { storyArcFrom } from "../../../lib/story-arc";
+import { storyArcFrom, storyArcGuidance } from "../../../lib/story-arc";
 import { PROSE_BALANCE_INSTRUCTION } from "../../../lib/prose-writer";
 import OpenAI from "openai";
 import { isStoryBibleRequest, parseStoryBibleImport, requestsNewBibleWorkspace, bibleOutputAllowance } from "../../../lib/story-bible-request";
@@ -1707,6 +1707,8 @@ chapterNumber is the next available number. For a rewrite,
 replaceChapterNumber is the requested existing number. Otherwise it is null.
 generatedChapter.content is always empty.
 
+If the workspace includes act pacing guidance, use accepted continuity to identify the next unfinished turning point. Carry a concrete event into the contract that advances a needed prerequisite or delivers the turning point, within the author's chosen direction and approved ending.
+
 For a guided chapter, carry every distinct event in the selected direction into
 the ordered contract. When the author leaves development open, expand a broad
 direction into several connected events proportionate to the chapter length.
@@ -2620,6 +2622,9 @@ workspace.`,
       storyBible: currentStory.storyBible,
       storyState: planningPromptState,
       continuityHandoff,
+      pacingGuidance: storyArcGuidance(currentStory.storyBible.arc, currentStory.chapters.filter(
+        chapter => !prologueRequested && (!rewriteTarget || chapter.number < rewriteTarget.number),
+      )),
       createdAt: currentStory.createdAt,
       updatedAt: currentStory.updatedAt,
     };

@@ -1,3 +1,4 @@
+import { storyArcGuidance } from './story-arc';
 import { requestedSpecialSection } from './story-section';
 import { getStoryStateBeforeChapter } from '../app/story-chat/generation';
 import { isGuidanceProposal } from './chapter-guidance';
@@ -12,7 +13,7 @@ POV: [established character and tense]
 TIME: [placement relative to the preceding chapter]
 
 PURPOSE
-A specific paragraph describing what this chapter changes for the leads.
+A specific paragraph describing what this chapter changes for the leads. If the Story Bible has an act plan, name the next unfinished turning point and state exactly how this chapter's outcome advances or delivers it. Make that outcome a scene beat and reflect it in the ending. Honor the author's approved endpoint and deliberate revisions.
 
 CONTINUITY FROM CHAPTER [previous number] (for Chapter 1 or a prologue, use CONTINUITY FROM STORY BIBLE)
 - Relevant established facts and practical agreements the writer must preserve.
@@ -156,6 +157,8 @@ export async function draftChapterGuidance(story: StoryWorkspace, diagnostics: P
     catch { /* A request with missing content still needs the planner. */ }
   }
   const isPrologue = requestedSpecialSection(supplied.replace(/^(?:plan|outline)\s+/i, "Write ")) === "prologue";
+  const rewriteNumber = Number(requestedGuidanceHeading(supplied).match(/^REWRITE CHAPTER (\d+)$/)?.[1]);
+  const priorChapters = isPrologue ? [] : story.chapters.filter(chapter => !rewriteNumber || chapter.number < rewriteNumber);
   const priorState = isPrologue ? getStoryStateBeforeChapter(story.storyState, 0) : story.storyState;
   const previousCount = diagnostics.length;
   const { parkedChapterDrafts: _parked, chapterGuidanceDraft: _draft, ...promptState } = priorState;
@@ -163,6 +166,7 @@ export async function draftChapterGuidance(story: StoryWorkspace, diagnostics: P
     const response = await createAionChapterPlan({ messages: [
       { role: 'system', content: CHAPTER_GUIDANCE_PROMPT },
       { role: 'user', content: JSON.stringify({ storyBible: story.storyBible, storyState: promptState,
+        pacingGuidance: storyArcGuidance(story.storyBible.arc, priorChapters),
         savedChapterIndex: (isPrologue ? [] : story.chapters).map(c => ({ number: c.number, title: c.title, pov: c.povCharacter })),
         recentChapters: isPrologue ? [] : story.chapters.slice(-3), conversation: story.messages.filter(message => message.role !== 'assistant' || !isGuidanceProposal(message.content)).slice(-12),
         guidanceBeingRevised: story.storyState.chapterGuidanceDraft?.text ?? null }) }
