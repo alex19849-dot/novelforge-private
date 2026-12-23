@@ -1716,7 +1716,7 @@ acts on it, and the chapter lands on a concrete consequence. Let both plot and
 relationships progress where they naturally intersect. Budget space across the
 beats so the opening doesn't crowd out later events. A repeated conversation,
 reaction or explanation is not a new event. Approved author guidance,
-deliberately narrow requests and explicit endpoints take priority.
+deliberately narrow requests and explicit endpoints take priority. When the author or Story Bible calls for dark romance, carry that tone through concrete choices and consequences. Let established morally grey leads press an advantage, hold a grudge, or double down when the stakes and their motives support it. Retreat, apology, reconciliation or redemption must follow from character motive, consequences or author direction. Keep both leads active and give them choices that can worsen the conflict. Follow approved beats, exclusions and the ending.
 For a broad request outside guided chapters, use only concrete developments
 supported by the request and continuity.
 
