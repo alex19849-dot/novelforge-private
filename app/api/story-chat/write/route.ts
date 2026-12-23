@@ -217,8 +217,8 @@ function getTargetWordRange(
 
 function getOutputTokenLimit(maximumWordCount: number): number {
   return Math.min(
-    24000,
-    Math.max(4000, Math.ceil(maximumWordCount * 2) + 2000),
+    36000,
+    Math.max(8000, Math.ceil(maximumWordCount * 3) + 4000),
   );
 }
 
