@@ -1707,9 +1707,18 @@ chapterNumber is the next available number. For a rewrite,
 replaceChapterNumber is the requested existing number. Otherwise it is null.
 generatedChapter.content is always empty.
 
-If a request is broad, such as "write the next chapter", do not pretend the
-author supplied detailed beats. Create only the minimum concrete contract safely
-supported by the request and continuity. Do not invent filler events.
+For a guided chapter, carry every distinct event in the selected direction into
+the ordered contract. When the author leaves development open, expand a broad
+direction into several connected events proportionate to the chapter length.
+For a typical 3,000-word chapter, aim for three to five meaningful developments:
+something happens, it changes the situation or what a character knows, someone
+acts on it, and the chapter lands on a concrete consequence. Let both plot and
+relationships progress where they naturally intersect. Budget space across the
+beats so the opening doesn't crowd out later events. A repeated conversation,
+reaction or explanation is not a new event. Approved author guidance,
+deliberately narrow requests and explicit endpoints take priority.
+For a broad request outside guided chapters, use only concrete developments
+supported by the request and continuity.
 
 Every romantic or sexual character is an adult aged eighteen or older. Record
 explicit adult direction directly. Keep the reply brief and return only the
