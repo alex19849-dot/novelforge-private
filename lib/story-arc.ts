@@ -33,6 +33,15 @@ export function storyArcFrom(value: unknown): StoryArc | undefined {
   return { length, acts: normalized };
 }
 
+export const CHAPTER_CONTINUITY_INSTRUCTION = "Before planning, distinguish completed on-page events from live setups and from future Story Bible plans. Use the accepted prose as evidence, including setups in dialogue even if the ledger missed them. Track each upcoming event, appointment or promise with who is involved, when it is due and whether the text establishes it happened, was cancelled, or remains pending. Reuse completed events only as causes or consequences; never stage the same reveal, confrontation or milestone as new. Carry the next due setup into the options and plan. If an option moves past its due time, show what happens, or show a story reason for postponing or cancelling it. Do not assume a payoff happened off-page. Respect explicit author overrides. Then advance the next act turning point through that continuity. Manuscript length figures are never chapter word targets.";
+
+export function recentChapterContinuity(chapters: Array<{ number: number; content: string }>) {
+  return chapters.slice(-3).map(({ number, content }) => ({
+    number,
+    content: content.length <= 26000 ? content : content.slice(0, 13000) + "\n[Middle of long chapter omitted]\n" + content.slice(-13000),
+  }));
+}
+
 export const ACT_TARGETS = [0.25, 0.75, 1];
 
 export function storyArcGuidance(arc: StoryArc | undefined, chapters: Array<{ content: string }>): string {

@@ -2,7 +2,7 @@ import { requestedSpecialSection, specialSectionTitle } from "../../../lib/story
 import { chapterGuidanceSourceKey } from "../../../lib/chapter-guidance";
 import { draftChapterGuidance } from "../../../lib/chapter-guidance-provider";
 import { requestsChapterGeneration } from "../../../lib/chapter-request";
-import { storyArcFrom, storyArcGuidance } from "../../../lib/story-arc";
+import { CHAPTER_CONTINUITY_INSTRUCTION, recentChapterContinuity, storyArcFrom, storyArcGuidance } from "../../../lib/story-arc";
 import { PROSE_BALANCE_INSTRUCTION } from "../../../lib/prose-writer";
 import OpenAI from "openai";
 import { isStoryBibleRequest, parseStoryBibleImport, requestsNewBibleWorkspace, bibleOutputAllowance } from "../../../lib/story-bible-request";
@@ -119,7 +119,9 @@ function getExplicitChapterWordRange(message: string): {
   preferred: number;
   maximum: number;
 } | null {
-  const normalised = message.replace(/,/g, "");
+  const normalised = message
+    .replace(/^.+?\. About [\d,]+ words drafted of a flexible [\d,]+-word target[^\r\n]*$/gim, "")
+    .replace(/,/g, "");
   const rangeMatch = normalised.match(
     /\b(\d{3,5})\s*(?:-|to|through)\s*(\d{3,5})\s*words?\b/i,
   );
@@ -154,7 +156,9 @@ function getExplicitChapterWordRange(message: string): {
   return {
     minimum: Math.max(500, Math.floor(preferred * 0.95)),
     preferred,
-    maximum: Math.min(10000, Math.ceil(preferred * 1.1)),
+    maximum: /\b(?:max(?:imum)?|at most|no more than|up to)\s*:?\s*$/i.test(normalised.slice(0, singleMatch.index ?? 0))
+      ? preferred
+      : Math.min(10000, Math.ceil(preferred * 1.1)),
   };
 }
 
@@ -1707,6 +1711,8 @@ chapterNumber is the next available number. For a rewrite,
 replaceChapterNumber is the requested existing number. Otherwise it is null.
 generatedChapter.content is always empty.
 
+${CHAPTER_CONTINUITY_INSTRUCTION}
+
 If the workspace includes act pacing guidance, use accepted continuity to identify the next unfinished turning point. Carry a concrete event into the contract that advances a needed prerequisite or delivers the turning point, within the author's chosen direction and approved ending.
 
 For a guided chapter, carry every distinct event in the selected direction into
@@ -2622,6 +2628,9 @@ workspace.`,
       storyBible: currentStory.storyBible,
       storyState: planningPromptState,
       continuityHandoff,
+      recentAcceptedProse: usesCompactChapterPlan ? recentChapterContinuity(currentStory.chapters.filter(
+        chapter => !prologueRequested && (!rewriteTarget || chapter.number < rewriteTarget.number),
+      )) : undefined,
       pacingGuidance: storyArcGuidance(currentStory.storyBible.arc, currentStory.chapters.filter(
         chapter => !prologueRequested && (!rewriteTarget || chapter.number < rewriteTarget.number),
       )),

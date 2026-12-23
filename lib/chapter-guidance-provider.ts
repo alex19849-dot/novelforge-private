@@ -1,4 +1,4 @@
-import { storyArcGuidance } from './story-arc';
+import { CHAPTER_CONTINUITY_INSTRUCTION, recentChapterContinuity, storyArcGuidance } from './story-arc';
 import { requestedSpecialSection } from './story-section';
 import { getStoryStateBeforeChapter } from '../app/story-chat/generation';
 import { isGuidanceProposal } from './chapter-guidance';
@@ -9,6 +9,7 @@ export const CHAPTER_GUIDANCE_PROMPT = `You draft detailed chapter guidance for 
 Use this readable plain-text format, with normal line breaks and no code fences or tables. Use em dashes naturally and sparingly:
 WRITE CHAPTER [number] (use REWRITE CHAPTER only when the author explicitly requests replacing a saved chapter)
 For a prologue or epilogue, use WRITE PROLOGUE / WRITE EPILOGUE (or REWRITE) instead. A prologue precedes Chapter 1 and must not assume later events have already happened. An epilogue follows the main story. Keep the same POV, TIME, continuity and ending fields.
+${CHAPTER_CONTINUITY_INSTRUCTION}
 POV: [established character and tense]
 TIME: [placement relative to the preceding chapter]
 
@@ -168,7 +169,7 @@ export async function draftChapterGuidance(story: StoryWorkspace, diagnostics: P
       { role: 'user', content: JSON.stringify({ storyBible: story.storyBible, storyState: promptState,
         pacingGuidance: storyArcGuidance(story.storyBible.arc, priorChapters),
         savedChapterIndex: (isPrologue ? [] : story.chapters).map(c => ({ number: c.number, title: c.title, pov: c.povCharacter })),
-        recentChapters: isPrologue ? [] : story.chapters.slice(-3), conversation: story.messages.filter(message => message.role !== 'assistant' || !isGuidanceProposal(message.content)).slice(-12),
+        recentChapters: recentChapterContinuity(priorChapters), conversation: story.messages.filter(message => message.role !== 'assistant' || !isGuidanceProposal(message.content)).slice(-12),
         guidanceBeingRevised: story.storyState.chapterGuidanceDraft?.text ?? null }) }
     ], schema, diagnostics, attempt: 1 });
     let output: unknown;

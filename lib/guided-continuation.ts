@@ -1,5 +1,5 @@
 import type { StoryState, StoryWorkspace } from "../app/story-chat/types";
-import { storyArcGuidance } from "./story-arc";
+import { recentChapterContinuity, storyArcGuidance } from "./story-arc";
 import { memorySourceHash } from "./narrative-memory";
 
 export type GuidedFlowState = NonNullable<StoryState["guidedFlow"]>;
@@ -21,11 +21,13 @@ export function guidedContinuation(story: StoryWorkspace) {
   const dirty = story.storyState.continuityDirtyFromChapter;
   const payload = {
     number, bible: story.storyBible, chapter: latest.content,
+    recentChapters: recentChapterContinuity(story.chapters),
+    unresolvedThreads: dirty === undefined ? story.storyState.unresolvedThreads : undefined,
     memory: story.storyState.chapterLedger?.filter(entry => dirty === undefined || entry.chapterNumber < dirty).slice(-2),
     approvedGuidance,
     pacingGuidance: storyArcGuidance(story.storyBible.arc, story.chapters),
   };
-  return { number, approvedGuidance, payload, key: `${story.id}:chapter-act-progress:${memorySourceHash(JSON.stringify(payload))}` };
+  return { number, approvedGuidance, payload, key: `${story.id}:chapter-continuity:${memorySourceHash(JSON.stringify(payload))}` };
 }
 
 export function guidedPanelFlow(story: StoryWorkspace): GuidedFlowState | undefined {
@@ -49,7 +51,6 @@ export function guidedChapterInput(story: StoryWorkspace, direction: string, ext
   const instruction = [
     `Write chapter ${number}.`,
     approved && `Follow the saved author-approved guidance below. It takes priority over the optional direction; retain its continuity, required beats and ending.\n${approved}`,
-    story.storyBible.arc && `Flexible pacing context (author direction and approved guidance take priority):\n${storyArcGuidance(story.storyBible.arc, story.chapters)}`,
     direction && `Direction: ${direction}`,
     "Develop a sequence of connected events across the chapter. Give each event a consequence and leave room for the ending. Follow any deliberately narrow author guidance.",
     "Use any saved heat trajectory to pace this chapter alongside the plot. Follow my current direction, approved chapter guidance and endpoint first.",
