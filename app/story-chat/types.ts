@@ -302,6 +302,7 @@ export type StoryState = {
     directionsSourceHash?: string;
     /** Exact notes generated from accepted chapters, to replace after an edit. */
     chapterBibleNotes?: string[];
+    chapterBibleCharacters?: string[];
   };
   /** Bounded account-approved preferences carried as prompt context, never story canon. */
   authorStyleContext?: string;

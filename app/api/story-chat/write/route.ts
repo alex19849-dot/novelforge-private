@@ -836,6 +836,7 @@ function getPrompt(input: {
     PROSE_BALANCE_INSTRUCTION,
     "Write this chapter as the strongest version of the author's chosen story. Follow the current direction and established facts. Develop scenes through character choices, vivid action, distinctive voices and emotional consequence. Let the prose breathe. Use named clothing, devices, apps and everyday places when they fit; avoid vague substitutes and needless product lists. Use any saved act plan as flexible pacing context. Preserve the requested chapter endpoint and let relationship milestones follow the author’s direction.",
     "A new author instruction can deliberately change earlier plans. Never contradict what an accepted, edited chapter establishes.",
+    CONTINUITY_CONSISTENCY_INSTRUCTION,
     specialistInstruction,
     "STORY BIBLE\n" + JSON.stringify(input.storyBible ?? {}, null, 2),
     "RELEVANT CONTINUITY\n" + JSON.stringify(cleanStoryState(input.storyState, input.povCharacter, input.chapterBrief + "\n" + input.sectionInstruction), null, 2),

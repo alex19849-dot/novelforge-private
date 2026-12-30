@@ -27,7 +27,7 @@ export function guidedContinuation(story: StoryWorkspace) {
     approvedGuidance,
     pacingGuidance: storyArcGuidance(story.storyBible.arc, story.chapters),
   };
-  return { number, approvedGuidance, payload, key: `${story.id}:chapter-continuity:${memorySourceHash(JSON.stringify(payload))}` };
+  return { number, approvedGuidance, payload, key: `${story.id}:chapter-cast:${memorySourceHash(JSON.stringify(payload))}` };
 }
 
 export function guidedPanelFlow(story: StoryWorkspace): GuidedFlowState | undefined {
