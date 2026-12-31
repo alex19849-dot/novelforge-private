@@ -7,6 +7,18 @@ export type StoryIntent =
   | "general_chat";
 
 export function detectStoryIntent(message: string): StoryIntent {
+  const firstLine = message.trim().split(/\r?\n/, 1)[0]
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/\*\*/g, "")
+    .replace(/^aion\s*[:,\-]\s*/i, "");
+  const request = firstLine.replace(/^please\s+/i, "");
+  if (/^rewrite\s+(?:(?:the|this)\s+)?(?:chapter|prologue|epilogue|passage|scene)\b/i.test(request)) {
+    return "rewrite_chapter";
+  }
+  if (/^(?:write|start|generate|continue)\s+(?:(?:the|a|next|new)\s+)*(?:chapter|prologue|epilogue)\b/i.test(request)) {
+    return "continue_story";
+  }
+
   const text = message.toLowerCase();
 
   if (
@@ -30,13 +42,7 @@ export function detectStoryIntent(message: string): StoryIntent {
   return "continue_story";
 }
 
-  if (
-    text.includes("rewrite chapter") ||
-    text.includes("rewrite this chapter") ||
-    text.includes("change chapter")
-  ) {
-    return "rewrite_chapter";
-  }
+  if (/^change\s+chapter\s+\d+\b/i.test(request)) return "rewrite_chapter";
 
   if (
     text.includes("rename") ||

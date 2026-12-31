@@ -1715,6 +1715,8 @@ ${CHAPTER_CONTINUITY_INSTRUCTION}
 
 If the workspace includes act pacing guidance, use accepted continuity to identify the next unfinished turning point. Carry a concrete event into the contract that advances a needed prerequisite or delivers the turning point, within the author's chosen direction and approved ending.
 
+Keep completed events, stable details and prior outcomes as background constraints. Do not make re-stating them a required beat unless the author specifically asks for it or the current action changes their meaning.
+
 For a guided chapter, carry every distinct event in the selected direction into
 the ordered contract. When the author leaves development open, expand a broad
 direction into several connected events proportionate to the chapter length.
@@ -2323,15 +2325,6 @@ export async function POST(request: Request) {
     const prologueRequested = !startsNewStory && requestedSpecialSection(latestMessage) === "prologue";
     const specialKind = prologueRequested ? "prologue" : epilogueRequested ? "epilogue" : null;
     let intent = detectedIntent;
-
-    if (
-      !startsNewStory &&
-      /\b(rewrite|rewriting|rewrite this|rewrite chapter)\b/i.test(
-        latestMessage,
-      )
-    ) {
-      intent = "rewrite_chapter";
-    }
 
     const explicitlyUpdatesStoryBible =
       /\b(?:add|save|put|include|record|update|change|replace|remove|delete|keep)\b[\s\S]{0,120}\b(?:story\s*bible|bible|character|characters|cast|trope|tropes|setting|premise|relationship|plot|conflict|note|notes|pov|heat|burn|pacing)\b/i.test(
