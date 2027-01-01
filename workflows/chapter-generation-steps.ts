@@ -224,7 +224,14 @@ export async function advanceChapterJob(id: string): Promise<boolean> {
           state.editorialWork.reservedUsd=recovery.rejectedVerification.reservedUsd;
           retainOriginalAfterEditorialIssue(state,input,contextHash,recovery.rejectedVerification.reason);
         } else {
-          const raw = reusable ? recovery.report : await executeEditorialCall(review.call,state.diagnostics);
+          let raw: unknown;
+          try {
+            raw = reusable ? recovery.report : await executeEditorialCall(review.call,state.diagnostics);
+          } catch (error) {
+            retainOriginalAfterEditorialIssue(state,input,contextHash,error instanceof Error ? error.message : 'The automatic editor could not finish.');
+            await saveCheckpoint(id,state);
+            return input.operation !== "complete" && !input.autoComplete;
+          }
           const previousCheck = state.diagnostics.at(-1);
           if (!reusable) state.editorialWork.reservedUsd = reconcileEditorialCost(state.editorialWork.reservedUsd,review.call.ceilingUsd,previousCheck?.costUsd);
           else if (previousCheck?.stage === 'automatic_prose_check' && typeof previousCheck.costUsd === 'number' && previousCheck.costUsd >= 0 && previousCheck.costUsd <= recovery.reservedUsd) state.editorialWork.reservedUsd = previousCheck.costUsd;
@@ -286,7 +293,14 @@ export async function advanceChapterJob(id: string): Promise<boolean> {
       const context = editorialContext(state,input,work.candidate);
       const review = buildEditorialReview(context,work.edits);
       work.reservedUsd = reserveEditorialBudget(work.reservedUsd,review.call.ceilingUsd,editorialLimit());
-      const raw = await executeEditorialCall(review.call,state.diagnostics);
+      let raw: unknown;
+      try {
+        raw = await executeEditorialCall(review.call,state.diagnostics);
+      } catch (error) {
+        retainOriginalAfterEditorialIssue(state,input,work.contextHash,error instanceof Error ? error.message : 'The automatic editor could not verify its changes.');
+        await saveCheckpoint(id,state);
+        return input.operation !== "complete" && !input.autoComplete;
+      }
       work.reservedUsd = reconcileEditorialCost(work.reservedUsd,review.call.ceilingUsd,state.diagnostics.at(-1)?.costUsd);
       try {
         const report = readEditorialReview(raw,review.material,work.edits);
