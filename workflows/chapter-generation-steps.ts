@@ -275,7 +275,8 @@ export async function advanceChapterJob(id: string): Promise<boolean> {
           const recovery = state.pending!.editorialReviewRecovery;
           if (recovery) state.pending = { ...state.pending!,editorialReviewRecovery: { ...recovery,repair: { targets:work.targets,replacements:work.replacements,reservedUsd:work.reservedUsd } } };
         } catch (error) {
-          if (!(error instanceof EditorialRepairLimitError)) throw error;
+          if (!(error instanceof EditorialRepairLimitError) &&
+              !(error instanceof Error && error.message === 'The automatic editor did not finish its response. The draft is preserved.')) throw error;
           retainOriginalAfterEditorialIssue(state,input,work.contextHash,error.message);
         }
       }
