@@ -119,20 +119,35 @@ export async function POST(request: Request) {
         baseURL: process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1",
         maxRetries: 0, timeout: 240_000,
       });
-      const response = await openrouter.chat.completions.create({
+      const complete = (limit: number, timeout: number) => openrouter.chat.completions.create({
         model, messages: [{ role: "system", content: isAion ? system + "\n\n" + AION_SENTENCE_RHYTHM_INSTRUCTION : system }, { role: "user", content: prompt }],
-        max_tokens: tokenLimit,
+        max_tokens: limit,
         ...(isAion ? { temperature: 0.6, top_p: 0.9, frequency_penalty: 0, presence_penalty: 0 } : { reasoning: { effort: "low" as const } }),
-      });
-      const usage = response.usage as (typeof response.usage & { cost?: number });
-      inputTokens = usage?.prompt_tokens ?? 0;
-      outputTokens = usage?.completion_tokens ?? 0;
-      totalTokens = usage?.total_tokens ?? inputTokens + outputTokens;
-      if (typeof usage?.cost === "number" && Number.isFinite(usage.cost)) {
-        costUsd = usage.cost; costType = "reported";
+      }, { timeout });
+      const recordUsage = (response: Awaited<ReturnType<typeof complete>>) => {
+        const usage = response.usage as (typeof response.usage & { cost?: number });
+        inputTokens += usage?.prompt_tokens ?? 0;
+        outputTokens += usage?.completion_tokens ?? 0;
+        totalTokens += usage?.total_tokens ?? (usage?.prompt_tokens ?? 0) + (usage?.completion_tokens ?? 0);
+        if (typeof usage?.cost === "number" && Number.isFinite(usage.cost)) {
+          costUsd = (costUsd ?? 0) + usage.cost;
+          costType = "reported";
+        }
+      };
+      let response = await complete(tokenLimit, 240_000);
+      recordUsage(response);
+      let choice = response.choices[0];
+      const remainingMs = 270_000 - (Date.now() - startedAt);
+      if (isAion && choice?.finish_reason === "length" && tokenLimit < 12000 && remainingMs >= 30_000) {
+        response = await complete(Math.min(12000, tokenLimit * 2), remainingMs);
+        recordUsage(response);
+        choice = response.choices[0];
       }
-      const choice = response.choices[0];
-      if (choice?.finish_reason !== "stop") throw new Error(`${isAion ? "Aion" : "Claude Sonnet 5.6"} did not finish the replacement. Your chapter is unchanged.`);
+      if (choice?.finish_reason !== "stop") {
+        if (!isAion) throw new Error("Claude Sonnet 5.6 did not finish the replacement. Your chapter is unchanged.");
+        const reason = choice?.finish_reason === "length" ? "output limit reached" : choice?.finish_reason ?? "no completion received";
+        throw new Error(`AION did not finish the replacement (${reason}). Your chapter is unchanged.`);
+      }
       replacement = choice.message.content?.trim() ?? "";
     } else {
       const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 0, timeout: 240_000 });
